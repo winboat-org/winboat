@@ -4,6 +4,7 @@ set OEM_DIR=C:\OEM
 set NSSM=%WB_DIR%\nssm.exe
 
 :: Registry tweaks (imported once at install time)
+reg import "%OEM_DIR%\RDPTweaks.reg"
 reg import "%OEM_DIR%\RDPApps.reg"
 
 :: Create the install directory and exclude it from Windows Defender before
