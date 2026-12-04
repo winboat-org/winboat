@@ -1,17 +1,20 @@
 <template>
-    <main class="overflow-hidden relative w-screen h-screen">
+    <main 
+        class="overflow-hidden relative w-screen h-screen"
+        :class="{ animationsDisabled: 'disable-animations' }"
+    >
         <!-- Decoration -->
         <div
-            class="gradient-ball absolute -z-10 left-0 bottom-0 translate-x-[-50%] translate-y-[50%] w-[90vw] aspect-square opacity-15 blob-anim"
+            class="gradient-ball absolute -z-10 left-0 bottom-0 translate-x-[-50%] translate-y-[50%] w-[90vw] aspect-square opacity-15"
         ></div>
         <div
-            class="gradient-ball absolute -z-10 right-0 top-0 translate-x-[50%] translate-y-[-50%] w-[90vw] aspect-square opacity-15 blob-anim"
+            class="gradient-ball absolute -z-10 right-0 top-0 translate-x-[50%] translate-y-[-50%] w-[90vw] aspect-square opacity-15"
+            style="filter: hue-rotate(45deg) blur(200px)"
         ></div>
 
         <!-- Stripes for experimental -->
         <div
             v-show="wbConfig?.config.experimentalFeatures"
-            :key="rerenderCounter"
             class="experimental-stripes absolute top-0 left-0 w-full h-[3rem] pointer-events-none z-[10] opacity-15 grayscale"
         ></div>
 
@@ -37,8 +40,8 @@
                     <ol class="mt-2 list-decimal list-inside">
                         <li>
                             Use VNC over at
-                            <a @click="openAnchorLink" :href="novncURL" target="_blank" rel="noopener noreferrer">
-                                {{ novncURL }}
+                            <a @click="openAnchorLink" :href="NOVNC_URL" target="_blank" rel="noopener noreferrer">
+                                {{ NOVNC_URL }}
                             </a>
                             to access Windows
                         </li>
@@ -56,7 +59,7 @@
                             </a>
                             , you should pick version <strong>{{ appVer }}</strong>
                         </li>
-                        <li>Navigate to <code>C:\Program Files\WinBoat</code> and delete the contents</li>
+                        <li>Navigate to <code>C:\Program Files\WinBoat\server</code> and delete the contents</li>
                         <li>Extract the freshly downloaded zip into the same folder</li>
                         <li>
                             Start the <code>WinBoatGuestServer</code> service by right clicking and pressing "Start"
@@ -104,7 +107,7 @@
                 <div class="flex flex-row gap-4 items-center p-4">
                     <img
                         class="w-16 rounded-full"
-                        src="https://upload.wikimedia.org/wikipedia/commons/thumb/b/b5/Windows_10_Default_Profile_Picture.svg/2048px-Windows_10_Default_Profile_Picture.svg.png"
+                        src="/img/pfp.svg"
                         alt="Profile"
                     />
                     <div>
@@ -138,7 +141,7 @@
                         {{ useRoute().name }}
                     </h1>
                 </div>
-                <router-view v-slot="{ Component }" @rerender="rerenderCounter++">
+                <router-view v-slot="{ Component }">
                     <transition mode="out-in" name="fade">
                         <component :is="Component" />
                     </transition>
@@ -156,14 +159,13 @@
 import { RouteRecordRaw, RouterLink, useRoute, useRouter } from "vue-router";
 import { routes } from "./router";
 import { Icon } from "@iconify/vue";
-import { onMounted, onUnmounted, ref, useTemplateRef, watch } from "vue";
+import { onMounted, ref, useTemplateRef, watch, reactive, computed } from "vue";
 import { isInstalled } from "./lib/install";
 import { Winboat } from "./lib/winboat";
 import { openAnchorLink } from "./utils/openLink";
 import { WinboatConfig } from "./lib/config";
 import { USBManager } from "./lib/usbmanager";
-import { setIntervalImmediately } from "./utils/interval";
-import { CommonPorts, getActiveHostPort } from "./lib/containers/common";
+import { NOVNC_URL } from "./lib/constants";
 import { performAutoMigrations } from "./lib/migrate";
 const { BrowserWindow }: typeof import("@electron/remote") = require("@electron/remote");
 const os: typeof import("os") = require("node:os");
@@ -179,16 +181,14 @@ let updateTimeout: NodeJS.Timeout | null = null;
 const manualUpdateRequired = ref(false);
 const MANUAL_UPDATE_TIMEOUT = 60000; // 60 seconds
 const updateDialog = useTemplateRef("updateDialog");
-// TODO: Hack for non-reactive data
-const rerenderCounter = ref(0);
-const novncURL = ref("");
-let animationCheckInterval: NodeJS.Timeout | null = null;
+
+const animationsDisabled = computed(() => wbConfig?.config.disableAnimations);
 
 onMounted(async () => {
     const winboatInstalled = await isInstalled();
 
     if (winboatInstalled) {
-        wbConfig = WinboatConfig.getInstance(); // Instantiate singleton class
+        wbConfig = reactive(WinboatConfig.getInstance()); // Instantiate singleton class
         winboat = Winboat.getInstance(); // Instantiate singleton class
         USBManager.getInstance(); // Instantiate singleton class
 
@@ -202,37 +202,12 @@ onMounted(async () => {
         console.log("Not installed, redirecting to setup...");
         $router.push("/setup");
     }
-    
-    // Apply or remove disable-animations class based on config
-    const updateAnimationClass = () => {
-        if (wbConfig?.config.disableAnimations) {
-            document.body.classList.add("disable-animations");
-            console.log("Animations disabled");
-        } else {
-            document.body.classList.remove("disable-animations");
-            console.log("Animations enabled");
-        }
-    };
-
-    // Poll for config changes since the Proxy doesn't trigger Vue reactivity
-    // This is similar to how rerenderCounter is used elsewhere in the codebase
-    // Start with undefined so that the first call will always apply the current state
-    let lastAnimationState: boolean | undefined = undefined;
-    animationCheckInterval = setIntervalImmediately(() => {
-        const currentState = wbConfig?.config.disableAnimations;
-        if (currentState !== lastAnimationState) {
-            lastAnimationState = currentState;
-            updateAnimationClass();
-            rerenderCounter.value++; // Force re-render to update transitions
-        }
-    }, 1000); // Check every 1000ms
 
     // Watch for guest server updates and show dialog
     watch(
         () => winboat?.isUpdatingGuestServer.value,
         isUpdating => {
             if (isUpdating === true) {
-                novncURL.value = `http://127.0.0.1:${getActiveHostPort(winboat?.containerMgr!, CommonPorts.NOVNC)}`;
                 updateDialog.value!.showModal();
                 // Prepare the timeout to show manual update required after 45 seconds
                 updateTimeout = setTimeout(() => {
@@ -248,13 +223,6 @@ onMounted(async () => {
             }
         },
     );
-});
-
-onUnmounted(() => {
-    // Clean up the interval when component unmounts
-    if (animationCheckInterval) {
-        clearInterval(animationCheckInterval);
-    }
 });
 
 function handleMinimize() {
@@ -302,20 +270,6 @@ dialog::backdrop {
         linear-gradient(306.53deg, #2ee4e3 19.83%, rgba(46, 228, 227, 0) 97.33%);
     background-blend-mode: normal, normal, normal, normal, normal, normal;
     filter: blur(200px);
-}
-
-@keyframes blob {
-    from {
-        filter: hue-rotate(0deg) blur(200px);
-    }
-    to {
-        filter: hue-rotate(45deg) blur(200px);
-    }
-}
-
-.blob-anim {
-    animation: blob 5s linear infinite;
-    animation-direction: alternate-reverse;
 }
 
 .fade-enter-active,
@@ -371,11 +325,6 @@ body.disable-animations .bouncedown-leave-active,
 body.disable-animations .bounce-in,
 body.disable-animations .bouncedown-in {
     transition: none !important;
-    animation: none !important;
-}
-
-/* Disable keyframe animations */
-body.disable-animations .blob-anim {
     animation: none !important;
 }
 </style>

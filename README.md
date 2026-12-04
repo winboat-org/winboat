@@ -16,9 +16,9 @@
 ## Screenshots
 
 <div align="center">
-  <img src="gh-assets/features/feat_dash.png" alt="WinBoat Dashboard" width="45%">
-  <img src="gh-assets/features/feat_apps.png" alt="WinBoat Apps" width="45%">
-  <img src="gh-assets/features/feat_native.png" alt="Native Windows" width="45%">
+  <img src="gh_assets/features/feat_dash.png" alt="WinBoat Dashboard" width="45%">
+  <img src="gh_assets/features/feat_apps.png" alt="WinBoat Apps" width="45%">
+  <img src="gh_assets/features/feat_native.png" alt="Native Windows" width="45%">
 </div>
 
 ## ⚠️ Work in Progress ⚠️
@@ -58,11 +58,12 @@ Before running WinBoat, ensure your system meets the following requirements:
 - **In case of Podman:**
   - **Podman**: Required for containerization
       - [Installation Guide](https://podman.io/docs/installation#installing-on-linux)
+      - On Debian/Ubuntu and forks, the Podman version installed with `apt install` could be too old. Make sure you have **Version 4.x.x** or higher to ensure the installation completes successfully.
   - **Podman Compose**: Required for compatibility with podman-compose.yml files
       - [Installation Guide](https://github.com/containers/podman-compose?tab=readme-ov-file#installation)
 - **FreeRDP**: Required for remote desktop connection (Please make sure you have **Version 3.x.x** with sound support included)
     - [Installation Guide](https://github.com/FreeRDP/FreeRDP/wiki/PreBuilds)
-- [OPTIONAL] **Kernel Modules**: The `iptables` / `nftables` and `iptable_nat` kernel modules can be loaded for network autodiscovery and better shared filesystem performance, but this is not obligatory in newer versions of WinBoat
+- [OPTIONAL] **Kernel Modules**: The `iptables` / `nftables` kernel modules can be loaded for better network performance, but this is not obligatory in newer versions of WinBoat
     - [Module loading instructions](https://rentry.org/rmfq2e5e)
 
 ## Downloading
@@ -73,7 +74,14 @@ You can download the latest Linux builds under the [Releases](https://github.com
 - **Unpacked:** The raw unpacked files, simply run the executable (`linux-unpacked/winboat`)
 - **.deb:** The intended format for Debian based distributions
 - **.rpm:** The intended format for Fedora based distributions
-
+- **Nix (Nixpkgs)**
+    1. Add the winboat package to your config (ensure using nixpkgs-unstable)
+    using `environment.systemPackages = [pkgs.winboat];` or `home.packages = [pkgs.winboat];` if using home manager.
+    2. Add the following lines to your nix configuration
+    ```nix
+    virtualisation.docker.enable = true;
+    users.users.{yourUser}.extraGroups = ["docker"];
+    ```
 ## Known Issues About Container Runtimes
 
 - Docker Desktop is **unsupported** for now
@@ -81,20 +89,20 @@ You can download the latest Linux builds under the [Releases](https://github.com
 
 ## Building WinBoat
 
-- For building you need to have NodeJS and Go installed on your system
+- For building you need to have Bun and Go installed on your system
 - Clone the repo (`git clone https://github.com/TibixDev/WinBoat`)
-- Install the dependencies (`npm i`)
-- Build the app and the guest server using `npm run build:linux-gs`
+- Install the dependencies (`bun i`)
+- Build the app and the guest server using `bun run build:linux-gs`
 - You can now find the built app under `dist` with an AppImage and an Unpacked variant
 
 ## Running WinBoat in development mode
 
 - Make sure you meet the [prerequisites](#prerequisites)
-- Additionally, for development you need to have NodeJS and Go installed on your system
+- Additionally, for development you need to have Bun and Go installed on your system
 - Clone the repo (`git clone https://github.com/TibixDev/WinBoat`)
-- Install the dependencies (`npm i`)
-- Build the guest server (`npm run build:gs`)
-- Run the app (`npm run dev`)
+- Install the dependencies (`bun i`)
+- Build the guest server (`bun run build:gs`)
+- Run the app (`bun run dev`)
 
 ## Contributing
 
@@ -137,10 +145,10 @@ They're awesome and you should check them out:
 
 ## Star History
 
-<a href="https://www.star-history.com/#tibixdev/winboat&Date">
+<a href="https://www.star-history.com/?repos=winboat-org%2Fwinboat&type=date&legend=top-left">
  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=tibixdev/winboat&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=tibixdev/winboat&type=Date" />
-   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=tibixdev/winboat&type=Date" />
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=winboat-org/winboat&type=date&theme=dark&legend=top-left&sealed_token=bMIy5NDp7D4DUsG7zQUN_tW3YCQ1pcix4e57mGEWIyinzijqfFnulFEG28I9kiBgtj7vcLKPjXCDrXwrmLxgTSWosjR3x7v9spNBc04CeYHspXMlmgnsQe9CV6YWtv33fUPY3F5AM_Y1k5z4tqh7Y9W6Z-4ysZOs7yKiWJIBzVYPXulAv_TrnMyAgQtQ" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=winboat-org/winboat&type=date&legend=top-left&sealed_token=bMIy5NDp7D4DUsG7zQUN_tW3YCQ1pcix4e57mGEWIyinzijqfFnulFEG28I9kiBgtj7vcLKPjXCDrXwrmLxgTSWosjR3x7v9spNBc04CeYHspXMlmgnsQe9CV6YWtv33fUPY3F5AM_Y1k5z4tqh7Y9W6Z-4ysZOs7yKiWJIBzVYPXulAv_TrnMyAgQtQ" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=winboat-org/winboat&type=date&legend=top-left&sealed_token=bMIy5NDp7D4DUsG7zQUN_tW3YCQ1pcix4e57mGEWIyinzijqfFnulFEG28I9kiBgtj7vcLKPjXCDrXwrmLxgTSWosjR3x7v9spNBc04CeYHspXMlmgnsQe9CV6YWtv33fUPY3F5AM_Y1k5z4tqh7Y9W6Z-4ysZOs7yKiWJIBzVYPXulAv_TrnMyAgQtQ" />
  </picture>
 </a>

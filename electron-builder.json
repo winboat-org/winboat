@@ -1,5 +1,6 @@
 {
     "appId": "com.teabox.winboat",
+    "productName": "WinBoat",
     "directories": {
         "output": "dist"
     },
@@ -15,9 +16,16 @@
     },
     "linux": {
         "icon": "icons/winboat_logo.svg",
-        "target": ["appimage", "deb", "rpm", "tar.gz"],
+        "target": ["appimage", "deb", "rpm", "tar.bz2"],
         "category": "Utility",
-        "artifactName": "${name}-${version}-${arch}.${ext}"
+        "artifactName": "${name}-${version}-${arch}.${ext}",
+        "desktop": {
+            "entry": {
+                "Comment[ru]": "Запуск приложений Windows в Linux с бесшовной интеграцией",
+                "Keywords": "windows;vm;virtual machine;virtualization;rdp;freerdp;remoteapp;docker;kvm;apps;",
+                "Keywords[ru]": "windows;vm;rdp;freerdp;docker;kvm;виртуальная машина;виртуализация;приложения windows;программы;"
+            }
+        }
     },
     "files": [
         {
@@ -41,7 +49,7 @@
     ],
     "extraResources": [
         {
-            "from": "./guest_server",
+            "from": "./guest_server/dist",
             "to": "guest_server",
             "filter": ["**/*"]
         },
