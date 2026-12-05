@@ -831,7 +831,14 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { computedAsync } from "@vueuse/core";
 import { InstallConfiguration, Specs } from "../../types";
-import { getSpecs, getMemoryInfo, defaultSpecs, satisfiesPrequisites, type MemoryInfo } from "../lib/specs";
+import {
+    getSpecs,
+    getMemoryInfo,
+    getRecommendedResources,
+    defaultSpecs,
+    satisfiesPrequisites,
+    type MemoryInfo,
+} from "../lib/specs";
 import {
     MIN_HOST_RAM_GB,
     MIN_VM_RAM_GB,
@@ -944,6 +951,7 @@ const windowsVersion = ref<WindowsVersionKey>("11");
 const windowsLanguage = ref("English");
 const customIsoPath = ref("");
 const customIsoFileName = ref("");
+let resourcesRecommended = false;
 const cpuCores = ref(2);
 const ramGB = ref(RECOMMENDED_VM_RAM_GB);
 const memoryInfo = ref<MemoryInfo>({ totalGB: 0, availableGB: 0 });
@@ -1023,6 +1031,15 @@ async function refreshPrerequisites() {
 
             if (runtime === containerRuntime.value) {
                 specs.value = newSpecs;
+
+                // Prefill the sliders from the detected hardware once, later refreshes must not
+                // overwrite what the user picked
+                if (!resourcesRecommended && newSpecs.cpuCores >= 2) {
+                    const recommended = getRecommendedResources(newSpecs, await getMemoryInfo());
+                    cpuCores.value = recommended.cpuCores;
+                    ramGB.value = recommended.ramGB;
+                    resourcesRecommended = true;
+                }
                 containerSpecs.value = newContainerSpecs;
             } else {
                 prerequisiteRefreshQueued = true;

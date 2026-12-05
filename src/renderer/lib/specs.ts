@@ -17,6 +17,33 @@ export function satisfiesPrequisites(specs: Specs, containerSpecs?: ContainerSpe
     );
 }
 
+/** Minimum/maximum values Windows is allowed to be given by a recommendation */
+const RECOMMENDED_CPU_CORES = { min: 2, max: 16 };
+const RECOMMENDED_RAM_GB = { min: 4, max: 32 };
+
+/**
+ * Suggests how much of the host should be handed to the Windows VM.
+ *
+ * The setup screen starts at two cores and four gigabytes regardless of the machine, which leaves a
+ * lot of performance on the table on bigger systems and is uncomfortably tight on small ones.
+ * Half of the machine is a good compromise: it leaves the host responsive while giving Windows
+ * enough headroom, and the caps keep a 64 core workstation from handing out something no desktop
+ * workload can use.
+ * @param specs Detected host specs
+ * @param memoryInfo Current memory usage of the host
+ */
+export function getRecommendedResources(specs: Specs, memoryInfo: MemoryInfo) {
+    const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+
+    // Never recommend more RAM than is currently unused, otherwise the container might OOM
+    const usableRamGB = Math.min(specs.ramGB, memoryInfo.availableGB);
+
+    return {
+        cpuCores: clamp(Math.floor(specs.cpuCores / 2), RECOMMENDED_CPU_CORES.min, RECOMMENDED_CPU_CORES.max),
+        ramGB: clamp(Math.floor(usableRamGB / 2), RECOMMENDED_RAM_GB.min, RECOMMENDED_RAM_GB.max),
+    };
+}
+
 export const defaultSpecs: Specs = {
     cpuCores: 0,
     ramGB: 0,
