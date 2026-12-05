@@ -13,8 +13,8 @@ import { MultiMonitorMode, WinboatConfig } from "./config";
 import { HOST_QMP_PORT, HOST_RDP_PORT, NOVNC_URL, WINBOAT_API_URL, WINBOAT_DIR, WINBOAT_UPDATE_URL } from "./constants";
 import { ContainerRuntimes, createContainer } from "./containers/common";
 import { ContainerManager, ContainerStatus, isStaleContainerError } from "./containers/container";
-import { ExecFileAsyncError } from "./exec-helper";
 import { QMPManager } from "./qmp";
+import { RdpProcessManager } from "./rdp-process";
 
 const nodeFetch: typeof import("node-fetch").default = require("node-fetch");
 const fs: typeof import("fs") = require("node:fs");
@@ -25,6 +25,9 @@ const { exec }: typeof import("child_process") = require("node:child_process");
 const execAsync = promisify(exec);
 const USAGE_PATH = path.join(WINBOAT_DIR, "appUsage.json");
 export const logger = createLogger(path.join(WINBOAT_DIR, "winboat.log"));
+
+/** Owns the lifetime of the FreeRDP clients WinBoat spawns, see {@link RdpProcessManager} */
+export const rdpProcesses = new RdpProcessManager(logger);
 
 enum CustomAppCommands {
     NOVNC_COMMAND = "NOVNC_COMMAND",
@@ -277,12 +280,23 @@ export class Winboat {
                         await this.createAPIIntervals();
                     } else {
                         await this.destroyAPIIntervals();
+
+                        // The VM is gone, so every FreeRDP client still pointing at it is stale.
+                        // Their windows would otherwise stay around forever, see RdpProcessManager.
+                        await rdpProcesses.stopAll("the WinBoat container is no longer running");
                     }
                 }
             }
         }, 1000);
 
         this.appMgr = new AppManager();
+
+        // A previous run that crashed or was force-quit can leave FreeRDP clients behind. They are
+        // unreachable by now, so clean them up instead of letting their windows pile up.
+        rdpProcesses.reapOrphanedClients(["xfreerdp3", "xfreerdp"]).catch(e => logger.error(e));
+
+        // Never leave an RDP window behind when WinBoat closes, the process is its only owner
+        window.addEventListener("beforeunload", () => rdpProcesses.stopAllSync("WinBoat is quitting"));
     }
 
     /**
@@ -495,6 +509,7 @@ export class Winboat {
      */
     async recreateContainer() {
         logger.warn("[recreateContainer] Recreating WinBoat container from its compose file...");
+        await rdpProcesses.stopAll("the WinBoat container is being recreated");
         await this.containerMgr!.remove();
         await this.containerMgr!.compose("up");
         logger.info("[recreateContainer] Successfully recreated WinBoat container");
@@ -553,6 +568,7 @@ export class Winboat {
         logger.info("Stopping WinBoat container...");
         this.containerActionLoading.value = true;
         try {
+            await rdpProcesses.stopAll("the WinBoat container is being stopped");
             await this.containerMgr!.container("stop");
             logger.info("Successfully stopped WinBoat container");
         } finally {
@@ -564,6 +580,7 @@ export class Winboat {
         logger.info("Restarting WinBoat container...");
         this.containerActionLoading.value = true;
         try {
+            await rdpProcesses.stopAll("the WinBoat container is being restarted");
             try {
                 await this.containerMgr!.container("restart");
             } catch (e) {
@@ -591,6 +608,7 @@ export class Winboat {
         logger.info("Pausing WinBoat container...");
         this.containerActionLoading.value = true;
         try {
+            await rdpProcesses.stopAll("the WinBoat container is being paused");
             await this.containerMgr!.container("pause");
             logger.info("Successfully paused WinBoat container");
         } finally {
@@ -624,6 +642,9 @@ export class Winboat {
         if (this.containerStatus.value === ContainerStatus.RUNNING) {
             await this.stopContainer();
         }
+
+        // The container is recreated below, any client pointing at the old one is worthless
+        await rdpProcesses.stopAll("the WinBoat container is being recreated");
 
         // 1. Compose down the current container
         await this.containerMgr!.compose("down");
@@ -748,30 +769,53 @@ export class Winboat {
             return;
         }
 
-        try {
-            const safeToLogArgs = freeRDPInstallation.stringifyExec(args).replace(/\/p:[^ ]+/g, "/p:********");
-            logger.info(`Launch FreeRDP with command:\n${safeToLogArgs}`);
-            await freeRDPInstallation.exec(args);
-        } catch (e) {
-            const execError = e as ExecFileAsyncError;
-            const ERRINFO_RPC_INITIATED_DISCONNECT = 0x00000001;
-            const ERRINFO_LOGOFF_BY_USER = 0x0000000c;
+        const safeToLogArgs = freeRDPInstallation.stringifyExec(args).replace(/\/p:[^ ]+/g, "/p:********");
+        logger.info(`Launch FreeRDP with command:\n${safeToLogArgs}`);
 
-            // TODO: Handle all FreeRDP error codes
-            // https://github.com/FreeRDP/FreeRDP/blob/3fc1c3ce31b5af1098d15603d7b3fe1c93cf77a5/include/freerdp/error.h#L58
-            switch (execError.code) {
-                case ERRINFO_RPC_INITIATED_DISCONNECT: {
-                    logger.info("FreeRDP connection already established.");
-                    logger.info("Creating new session..");
-                    break;
-                }
-                case ERRINFO_LOGOFF_BY_USER: {
-                    logger.info("FreeRDP disconnected due to user logging off.");
-                    break;
-                }
-                default: {
-                    logger.warn(`FreeRDP process returned error code '${execError.code}'`);
-                }
+        // Clients are tracked per app: relaunching an app replaces its client, even if the old one
+        // is still alive with a dead session (that is what leaves an unclosable fullscreen window).
+        await rdpProcesses.start(
+            app.Path,
+            freeRDPInstallation.file,
+            freeRDPInstallation.defaultArgs.concat(args),
+            (code, signal, stderr) => this.#logClientExit(app, code, signal, stderr),
+        );
+    }
+
+    /**
+     * Logs why a FreeRDP client exited on its own (i.e. not because WinBoat stopped it).
+     */
+    #logClientExit(app: WinApp, code: number | null, signal: string | null, stderr: string) {
+        if (stderr.trim() !== "") {
+            logger.debug(`FreeRDP stderr for '${app.Name}':\n${stderr.trim()}`);
+        }
+
+        if (signal !== null) {
+            logger.info(`FreeRDP process for '${app.Name}' was terminated by signal '${signal}'`);
+            return;
+        }
+
+        const ERRINFO_RPC_INITIATED_DISCONNECT = 0x00000001;
+        const ERRINFO_LOGOFF_BY_USER = 0x0000000c;
+
+        // TODO: Handle all FreeRDP error codes
+        // https://github.com/FreeRDP/FreeRDP/blob/3fc1c3ce31b5af1098d15603d7b3fe1c93cf77a5/include/freerdp/error.h#L58
+        switch (code) {
+            case 0: {
+                logger.info(`FreeRDP process for '${app.Name}' exited normally`);
+                break;
+            }
+            case ERRINFO_RPC_INITIATED_DISCONNECT: {
+                logger.info("FreeRDP connection already established.");
+                logger.info("Creating new session..");
+                break;
+            }
+            case ERRINFO_LOGOFF_BY_USER: {
+                logger.info("FreeRDP disconnected due to user logging off.");
+                break;
+            }
+            default: {
+                logger.warn(`FreeRDP process returned error code '${code}'`);
             }
         }
     }
