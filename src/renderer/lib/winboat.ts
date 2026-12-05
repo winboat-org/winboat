@@ -76,6 +76,10 @@ const stockArgs = [
     "/floatbar",
     "/compression",
     "/sec:tls",
+    // WinBoat only ever talks to its own VM over loopback, so the LAN profile is always correct.
+    // It relaxes FreeRDP's bandwidth-saving heuristics, which cost CPU and add latency on a
+    // connection that has bandwidth to spare.
+    "/network:lan",
 ];
 
 /**
