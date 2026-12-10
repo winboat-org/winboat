@@ -4,7 +4,7 @@ import YAML from "yaml";
 import type { ComposeConfig, CustomAppCallbacks, GuestServerVersion, Metrics, WinApp } from "../../types";
 import { AppIcons } from "../data/appicons";
 import { InternalApps } from "../data/internalapps";
-import { getFreeRDP } from "../utils/getFreeRDP";
+import { getFreeRDP, supportsSharedSession } from "../utils/getFreeRDP";
 import { guestAuthHeaders, guestServerUpdateZipPath } from "../utils/guestServer";
 import { setIntervalImmediately } from "../utils/interval";
 import { createLogger } from "../utils/log";
@@ -15,6 +15,7 @@ import { ContainerRuntimes, createContainer } from "./containers/common";
 import { ContainerManager, ContainerStatus, isStaleContainerError } from "./containers/container";
 import { ExecFileAsyncError } from "./exec-helper";
 import { QMPManager } from "./qmp";
+import { changesConnection, launchInSharedSession, railLaunchMessage, railPipePath } from "./rail-session";
 
 const nodeFetch: typeof import("node-fetch").default = require("node-fetch");
 const fs: typeof import("fs") = require("node:fs");
@@ -721,6 +722,23 @@ export class Winboat {
             .concat(newArgs);
         let args = [`/u:${username}`, `/p:${password}`, `/v:127.0.0.1`, `/port:${HOST_RDP_PORT}`, ...combinedArgs];
 
+        // Apps share one FreeRDP session where possible, as a second connection would disconnect the first
+        const runtimeDir = process.env.XDG_RUNTIME_DIR;
+        const canShare =
+            app.Path != InternalApps.WINDOWS_DESKTOP &&
+            !!runtimeDir &&
+            !!freeRDPInstallation &&
+            supportsSharedSession(freeRDPInstallation) &&
+            !changesConnection(combinedArgs);
+        const launchMessage = canShare ? railLaunchMessage(app.Path, app.Args) : null;
+        if (canShare && !launchMessage) {
+            logger.warn(`The command for ${app.Name} is too long to share a session, opening a separate one`);
+        }
+        const sharedSession = launchMessage && {
+            pipePath: railPipePath(runtimeDir!, "127.0.0.1", username, HOST_RDP_PORT),
+            message: launchMessage,
+        };
+
         if (app.Path == InternalApps.WINDOWS_DESKTOP) {
             args = args.concat([
                 "+f",
@@ -734,7 +752,7 @@ export class Winboat {
                 this.#wbConfig?.config.multiMonitor === MultiMonitorMode.MultiMon ? "/multimon" : "",
                 `/scale-desktop:${this.#wbConfig?.config.scaleDesktop ?? 100}`,
                 `/wm-class:winboat-${cleanAppName}`,
-                `/app:program:${app.Path},name:${cleanAppName},cmd:"${app.Args}"`,
+                `/app:${sharedSession ? "command-pipe," : ""}program:${app.Path},name:${cleanAppName},cmd:"${app.Args}"`,
             ]);
         }
 
@@ -748,10 +766,21 @@ export class Winboat {
             return;
         }
 
-        try {
+        let startedClient = false;
+        const startClient = () => {
+            startedClient = true;
             const safeToLogArgs = freeRDPInstallation.stringifyExec(args).replace(/\/p:[^ ]+/g, "/p:********");
             logger.info(`Launch FreeRDP with command:\n${safeToLogArgs}`);
-            await freeRDPInstallation.exec(args);
+            return freeRDPInstallation.exec(args);
+        };
+
+        try {
+            if (!sharedSession) {
+                await startClient();
+                return;
+            }
+            await launchInSharedSession(sharedSession.pipePath, sharedSession.message, startClient);
+            if (!startedClient) logger.info(`Opened ${app.Name} in the running FreeRDP session`);
         } catch (e) {
             const execError = e as ExecFileAsyncError;
             const ERRINFO_RPC_INITIATED_DISCONNECT = 0x00000001;
