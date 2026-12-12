@@ -1,15 +1,14 @@
 <template>
     <main 
         class="overflow-hidden relative w-screen h-screen"
-        :class="{ animationsDisabled: 'disable-animations' }"
+        :class="{ 'disable-animations': animationsDisabled }"
     >
         <!-- Decoration -->
         <div
-            class="gradient-ball absolute -z-10 left-0 bottom-0 translate-x-[-50%] translate-y-[50%] w-[90vw] aspect-square opacity-15"
+            class="gradient-ball absolute -z-10 left-0 bottom-0 translate-x-[-50%] translate-y-[50%] w-[32rem] aspect-square opacity-15"
         ></div>
         <div
-            class="gradient-ball absolute -z-10 right-0 top-0 translate-x-[50%] translate-y-[-50%] w-[90vw] aspect-square opacity-15"
-            style="filter: hue-rotate(45deg) blur(200px)"
+            class="gradient-ball absolute -z-10 right-0 top-0 translate-x-[50%] translate-y-[-50%] w-[32rem] aspect-square opacity-15"
         ></div>
 
         <!-- Stripes for experimental -->
@@ -269,7 +268,6 @@ dialog::backdrop {
         ),
         linear-gradient(306.53deg, #2ee4e3 19.83%, rgba(46, 228, 227, 0) 97.33%);
     background-blend-mode: normal, normal, normal, normal, normal, normal;
-    filter: blur(200px);
 }
 
 .fade-enter-active,
