@@ -2,7 +2,7 @@ import { assert } from "@vueuse/core";
 import { ref, type Ref } from "vue";
 import YAML from "yaml";
 import type { ComposeConfig, CustomAppCallbacks, GuestServerVersion, Metrics, WinApp } from "../../types";
-import { AppIcons } from "../data/appicons";
+import { AppIcons, DEFAULT_ICON } from "../data/appicons";
 import { InternalApps } from "../data/internalapps";
 import { getFreeRDP } from "../utils/getFreeRDP";
 import { guestAuthHeaders, guestServerUpdateZipPath } from "../utils/guestServer";
@@ -29,6 +29,10 @@ export const logger = createLogger(path.join(WINBOAT_DIR, "winboat.log"));
 enum CustomAppCommands {
     NOVNC_COMMAND = "NOVNC_COMMAND",
 }
+
+// Microsoft Windows App (the AVD / Windows 365 client). The Store package still
+// uses the Windows365 family name; the Start Menu label is "Windows App".
+const WINDOWS_APP_LAUNCH_ARG = "shell:AppsFolder\\MicrosoftCorporationII.Windows365_8wekyb3d8bbwe!Windows365";
 
 const presetApps: WinApp[] = [
     {
@@ -61,6 +65,14 @@ const presetApps: WinApp[] = [
         Source: "internal",
         Path: CustomAppCommands.NOVNC_COMMAND,
         Args: "",
+        Usage: 0,
+    },
+    {
+        Name: "Windows App",
+        Icon: AppIcons[DEFAULT_ICON],
+        Source: "internal",
+        Path: "explorer.exe",
+        Args: WINDOWS_APP_LAUNCH_ARG,
         Usage: 0,
     },
 ];
@@ -114,7 +126,9 @@ class AppManager {
 
     async updateAppCache(options: { forceRead?: boolean } = {}) {
         const res = await nodeFetch(`${WINBOAT_API_URL}/apps`, { headers: guestAuthHeaders() });
-        const newApps = (await res.json()) as WinApp[];
+        const newApps = ((await res.json()) as WinApp[]).filter(
+            app => app.Name !== "Windows App" && app.Args !== WINDOWS_APP_LAUNCH_ARG,
+        );
         newApps.push(...presetApps, ...this.#wbConfig!.config.customApps);
 
         if (this.appCache.length == newApps.length && !options.forceRead) return;
@@ -720,15 +734,19 @@ export class Winboat {
             )
             .concat(newArgs);
         let args = [`/u:${username}`, `/p:${password}`, `/v:127.0.0.1`, `/port:${HOST_RDP_PORT}`, ...combinedArgs];
+        // FreeRDP only redirects readers on the connection that carries /smartcard.
+        // RemoteApp launches are separate connections from the desktop session.
+        const smartcardArg = this.#wbConfig?.config.smartcardEnabled ? "/smartcard" : "";
 
         if (app.Path == InternalApps.WINDOWS_DESKTOP) {
             args = args.concat([
                 "+f",
-                this.#wbConfig?.config.smartcardEnabled ? "/smartcard" : "",
+                smartcardArg,
                 `/scale:${this.#wbConfig?.config.scale ?? 100}`,
             ]);
         } else {
             args = args.concat([
+                smartcardArg,
                 this.#wbConfig?.config.multiMonitor === MultiMonitorMode.Span ? "+span" : "",
                 "-wallpaper",
                 this.#wbConfig?.config.multiMonitor === MultiMonitorMode.MultiMon ? "/multimon" : "",

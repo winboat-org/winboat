@@ -358,6 +358,37 @@ export class USBManager {
         return ret;
     }
 
+    /**
+     * CCID / chip-card readers (USB class 0x0B). These stay with pcscd when
+     * FreeRDP smartcard redirection is enabled.
+     */
+    isSmartcardReader(device: Device): boolean {
+        const CCID_CLASS = 0x0b;
+        try {
+            const interfaces = device.configDescriptor?.interfaces ?? [];
+            for (const alternate of interfaces) {
+                for (const descriptor of alternate) {
+                    if (descriptor.bInterfaceClass === CCID_CLASS) return true;
+                }
+            }
+        } catch (e) {
+            logger.error("Failed to read USB interface class");
+            logger.error(e);
+        }
+
+        try {
+            const { vendorIdHex, productIdHex } = this.getDeviceVidPidHex(device);
+            const lsusbOutput = execFileSync("lsusb", ["-v", "-d", `${vendorIdHex}:${productIdHex}`], {
+                encoding: "utf8",
+            });
+            return /bInterfaceClass\s+11\b/.test(lsusbOutput);
+        } catch (e) {
+            logger.error("Failed to classify USB device via lsusb");
+            logger.error(e);
+            return false;
+        }
+    }
+
     async #QMPCheckIfDeviceExists(vendorId: number, productId: number): Promise<boolean> {
         let response = null;
         try {
@@ -387,6 +418,15 @@ export class USBManager {
 
         if (this.isMTPDevice(device)) {
             freeMTPDevice(deviceBusPath);
+        }
+
+        // A CCID reader can be on the host PC/SC stack or inside QEMU, not both.
+        // FreeRDP /smartcard is the path that reaches guest apps and nested AVD.
+        if (this.#wbConfig.config.smartcardEnabled && this.isSmartcardReader(device)) {
+            logger.info(
+                `Not USB-attaching smartcard reader while Smartcard Passthrough is on: ${this.stringifyDevice(device)}`,
+            );
+            return;
         }
 
         try {
