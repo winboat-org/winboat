@@ -1,7 +1,7 @@
 <template>
     <main 
         class="overflow-hidden relative w-screen h-screen"
-        :class="{ 'disable-animations': animationsDisabled }"
+        :class="{ 'disable-animations': wbConfig?.config.disableAnimations }"
     >
         <!-- Decoration -->
         <div
@@ -158,7 +158,7 @@
 import { RouteRecordRaw, RouterLink, useRoute, useRouter } from "vue-router";
 import { routes } from "./router";
 import { Icon } from "@iconify/vue";
-import { onMounted, ref, useTemplateRef, watch, reactive, computed } from "vue";
+import { onMounted, ref, useTemplateRef, watch, reactive } from "vue";
 import { isInstalled } from "./lib/install";
 import { Winboat } from "./lib/winboat";
 import { openAnchorLink } from "./utils/openLink";
@@ -180,8 +180,6 @@ let updateTimeout: NodeJS.Timeout | null = null;
 const manualUpdateRequired = ref(false);
 const MANUAL_UPDATE_TIMEOUT = 60000; // 60 seconds
 const updateDialog = useTemplateRef("updateDialog");
-
-const animationsDisabled = computed(() => wbConfig?.config.disableAnimations);
 
 onMounted(async () => {
     const winboatInstalled = await isInstalled();

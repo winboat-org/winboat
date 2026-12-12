@@ -102,7 +102,7 @@ public class PinEntry : Form {
   void Look() {
     target=IntPtr.Zero; hold=One; EnumWindows(hold, IntPtr.Zero);
     if (target==IntPtr.Zero) {
-      if (Visible) { box.Clear(); Hide(); }
+      if (Visible) Hide();
       return;
     }
     state.Text = "Sign-in dialog is ready.";
@@ -110,8 +110,8 @@ public class PinEntry : Form {
   }
   void OnKey(object sender, KeyEventArgs e) { if (e.KeyCode==Keys.Return) { Submit(); e.SuppressKeyPress=true; } }
   void Submit() {
-    Look();
     string pin=box.Text;
+    Look();
     if (target==IntPtr.Zero || string.IsNullOrEmpty(pin)) { state.Text="Dialog not ready, or PIN empty. Nothing sent."; return; }
     foreach (char ch in pin) {
       if (!Post(0x0102, ch)) { state.Text="Could not reach the sign-in dialog."; return; }
