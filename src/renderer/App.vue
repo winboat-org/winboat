@@ -1,5 +1,5 @@
 <template>
-    <main 
+    <main
         class="overflow-hidden relative w-screen h-screen"
         :class="{ 'disable-animations': wbConfig?.config.disableAnimations }"
     >
@@ -104,11 +104,7 @@
                     <span class="font-semibold text-center"> RDP Session Active </span>
                 </div>
                 <div class="flex flex-row gap-4 items-center p-4">
-                    <img
-                        class="w-16 rounded-full"
-                        src="/img/pfp.svg"
-                        alt="Profile"
-                    />
+                    <img class="w-16 rounded-full" src="/img/pfp.svg" alt="Profile" />
                     <div>
                         <x-label class="text-lg font-semibold">{{ os.userInfo().username }}</x-label>
                         <x-label class="text-[0.8rem]">Local Account</x-label>
@@ -122,7 +118,7 @@
                     :key="route.path"
                 >
                     <x-navitem>
-                        <Icon class="mr-4 w-5 h-5" :icon="(route.meta!.icon as string)" />
+                        <Icon class="mr-4 w-5 h-5" :icon="route.meta!.icon as string" />
                         <x-label>{{ route.name }}</x-label>
                     </x-navitem>
                 </RouterLink>

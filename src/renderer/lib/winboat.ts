@@ -39,7 +39,7 @@ const WINDOWS_APP_LAUNCH_ARG = "shell:AppsFolder\\MicrosoftCorporationII.Windows
 const PIN_HELPER_DIR = path.join(os.homedir(), "Downloads", "winboat-pin");
 const PIN_HELPER_SCRIPT = "enter-pin.ps1";
 const WINDOWS_APP_HELPER_ARGS =
-    '-sta -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \\\\tsclient\\pin\\enter-pin.ps1';
+    "-sta -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \\\\tsclient\\pin\\enter-pin.ps1";
 
 function pinHelperSourcePath(): string {
     return remote.app.isPackaged
@@ -761,11 +761,7 @@ export class Winboat {
         }
 
         if (app.Path == InternalApps.WINDOWS_DESKTOP) {
-            args = args.concat([
-                "+f",
-                smartcardArg,
-                `/scale:${this.#wbConfig?.config.scale ?? 100}`,
-            ]);
+            args = args.concat(["+f", smartcardArg, `/scale:${this.#wbConfig?.config.scale ?? 100}`]);
         } else {
             args = args.concat([
                 smartcardArg,
