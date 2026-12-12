@@ -95,7 +95,6 @@ public class PinEntry : Form {
     var timer=new Timer(); timer.Interval=500; timer.Tick += delegate { Look(); }; timer.Start();
   }
   void OnClosing(object sender, FormClosingEventArgs e) {
-    if (target==IntPtr.Zero) return;
     e.Cancel=true;
     box.Clear();
     Hide();
