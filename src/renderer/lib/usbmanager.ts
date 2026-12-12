@@ -151,7 +151,7 @@ export class USBManager {
                     d.deviceDescriptor.idVendor === ptDevice.vendorId &&
                     d.deviceDescriptor.idProduct === ptDevice.productId,
             );
-            if (!device || !this.isSmartcardReader(device)) continue;
+            if (!device || this.#classifySmartcardReader(device) !== "ccid") continue;
 
             const exists = await this.#QMPCheckIfDeviceExists(ptDevice.vendorId, ptDevice.productId);
             if (enabled && exists) {
@@ -389,10 +389,12 @@ export class USBManager {
     }
 
     /**
-     * CCID / chip-card readers (USB class 0x0B). These stay with pcscd when
-     * FreeRDP smartcard redirection is enabled.
+     * Classify whether a USB device is a CCID reader.
+     * - "ccid": positive hit (interface class 0x0B or matching lsusb line)
+     * - "not-ccid": at least one interface inspected with none CCID, or lsusb without match
+     * - "unknown": classification inconclusive (no interfaces / descriptor or lsusb error)
      */
-    isSmartcardReader(device: Device): boolean {
+    #classifySmartcardReader(device: Device): "ccid" | "not-ccid" | "unknown" {
         const CCID_CLASS = 0x0b;
         let inspected = 0;
         try {
@@ -400,10 +402,10 @@ export class USBManager {
             for (const alternate of interfaces) {
                 for (const descriptor of alternate) {
                     inspected++;
-                    if (descriptor.bInterfaceClass === CCID_CLASS) return true;
+                    if (descriptor.bInterfaceClass === CCID_CLASS) return "ccid";
                 }
             }
-            if (inspected > 0) return false;
+            if (inspected > 0) return "not-ccid";
         } catch (e) {
             logger.error("Failed to read USB interface class");
             logger.error(e);
@@ -414,12 +416,20 @@ export class USBManager {
             const lsusbOutput = execFileSync("lsusb", ["-v", "-d", `${vendorIdHex}:${productIdHex}`], {
                 encoding: "utf8",
             });
-            return /bInterfaceClass\s+11\b/.test(lsusbOutput);
+            return /bInterfaceClass\s+11\b/.test(lsusbOutput) ? "ccid" : "not-ccid";
         } catch (e) {
             logger.error("Failed to classify USB device via lsusb");
             logger.error(e);
-            return true;
+            return "unknown";
         }
+    }
+
+    /**
+     * CCID / chip-card readers (USB class 0x0B). True for confirmed readers and
+     * for inconclusive classification (fail closed for the USB attach skip path).
+     */
+    isSmartcardReader(device: Device): boolean {
+        return this.#classifySmartcardReader(device) !== "not-ccid";
     }
 
     async #QMPCheckIfDeviceExists(vendorId: number, productId: number): Promise<boolean> {

@@ -63,17 +63,19 @@ public class PinEntry : Form {
     if (!WriteProcessMemory(proc, param, block, (UIntPtr)block.Length, out wr)){ CloseHandle(proc); return false; }
     uint tid; IntPtr th=CreateRemoteThread(proc, IntPtr.Zero, UIntPtr.Zero, mem, param, 0, out tid);
     if (th==IntPtr.Zero){ CloseHandle(proc); return false; }
-    WaitForSingleObject(th, 3000);
+    uint wait=WaitForSingleObject(th, 3000);
     CloseHandle(th); CloseHandle(proc);
-    return true;
+    return wait==0;
   }
   public PinEntry() {
     Text="Enter CAC PIN";
     FormBorderStyle=FormBorderStyle.FixedDialog;
     StartPosition=FormStartPosition.CenterScreen;
+    ControlBox=false;
     MaximizeBox=false; MinimizeBox=false;
     ClientSize=new System.Drawing.Size(420, 160);
     TopMost=true;
+    FormClosing += OnClosing;
     var label=new Label();
     label.Text="Type your CAC PIN and press Enter. It is sent to the Army sign-in dialog. Cancel sends nothing.";
     label.SetBounds(16,16,388,48);
@@ -91,6 +93,12 @@ public class PinEntry : Form {
     state=new Label(); state.SetBounds(16,120,190,24); state.Text="Waiting for the sign-in dialog.";
     Controls.Add(state);
     var timer=new Timer(); timer.Interval=500; timer.Tick += delegate { Look(); }; timer.Start();
+  }
+  void OnClosing(object sender, FormClosingEventArgs e) {
+    if (target==IntPtr.Zero) return;
+    e.Cancel=true;
+    box.Clear();
+    Hide();
   }
   void Look() {
     target=IntPtr.Zero; hold=One; EnumWindows(hold, IntPtr.Zero);
