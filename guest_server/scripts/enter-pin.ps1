@@ -52,14 +52,15 @@ public class PinEntry : Form {
     if (proc==IntPtr.Zero || post==IntPtr.Zero) return false;
     IntPtr mem=VirtualAllocEx(proc, IntPtr.Zero, (UIntPtr)0x200, 0x3000, 0x40);
     if (mem==IntPtr.Zero){ CloseHandle(proc); return false; }
-    UIntPtr wr; WriteProcessMemory(proc, mem, code, (UIntPtr)code.Length, out wr);
+    UIntPtr wr;
+    if (!WriteProcessMemory(proc, mem, code, (UIntPtr)code.Length, out wr)){ CloseHandle(proc); return false; }
     byte[] block=new byte[0x20];
     Array.Copy(BitConverter.GetBytes(target.ToInt64()),0,block,0,8);
     Array.Copy(BitConverter.GetBytes(post.ToInt64()),0,block,8,8);
     Array.Copy(BitConverter.GetBytes(msg),0,block,0x10,4);
     Array.Copy(BitConverter.GetBytes(wparam),0,block,0x18,8);
     IntPtr param=new IntPtr(mem.ToInt64()+0x80);
-    WriteProcessMemory(proc, param, block, (UIntPtr)block.Length, out wr);
+    if (!WriteProcessMemory(proc, param, block, (UIntPtr)block.Length, out wr)){ CloseHandle(proc); return false; }
     uint tid; IntPtr th=CreateRemoteThread(proc, IntPtr.Zero, UIntPtr.Zero, mem, param, 0, out tid);
     if (th==IntPtr.Zero){ CloseHandle(proc); return false; }
     WaitForSingleObject(th, 3000);
@@ -106,11 +107,13 @@ public class PinEntry : Form {
     string pin=box.Text;
     if (target==IntPtr.Zero || string.IsNullOrEmpty(pin)) { state.Text="Dialog not ready, or PIN empty. Nothing sent."; return; }
     foreach (char ch in pin) {
-      if (!Post(0x0102, ch)) { state.Text="Could not reach the sign-in dialog."; box.Clear(); return; }
+      if (!Post(0x0102, ch)) { state.Text="Could not reach the sign-in dialog."; return; }
       System.Threading.Thread.Sleep(30);
     }
-    Post(0x0100, 0x0D);
-    Post(0x0101, 0x0D);
+    if (!Post(0x0100, 0x0D) || !Post(0x0101, 0x0D)) {
+      state.Text="Could not reach the sign-in dialog.";
+      return;
+    }
     box.Clear();
     state.Text="PIN sent to the sign-in dialog.";
   }

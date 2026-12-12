@@ -361,6 +361,7 @@
                     desc="If enabled, your smartcard readers will be passed to Windows when you start an app"
                     type="switch"
                     v-model:value="wbConfig.config.smartcardEnabled"
+                    @toggle="onSmartcardToggle"
                 >
                 </ConfigCard>
 
@@ -737,6 +738,10 @@ async function toggleExperimentalFeatures() {
         console.log("Creating QMP interval because experimental features were turned on");
         winboat.createQMPInterval();
     }
+}
+
+async function onSmartcardToggle() {
+    await usbManager.syncSmartcardPassthrough(!wbConfig.config.smartcardEnabled);
 }
 
 // Watch for when shared folder is enabled and set default path

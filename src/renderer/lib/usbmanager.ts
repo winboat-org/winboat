@@ -137,6 +137,36 @@ export class USBManager {
     }
 
     /**
+     * Detach CCID readers already USB-attached when Smartcard Passthrough is on;
+     * re-attach them when it is off. `enabled` may be passed explicitly when the
+     * config model has not been updated yet.
+     */
+    async syncSmartcardPassthrough(enabled: boolean = this.#wbConfig.config.smartcardEnabled) {
+        if (!this.#winboat.isOnline.value) return;
+
+        for (const ptDevice of this.#wbConfig.config.passedThroughDevices) {
+            if (!this.isPTDeviceConnected(ptDevice)) continue;
+            const device = this.devices.value.find(
+                d =>
+                    d.deviceDescriptor.idVendor === ptDevice.vendorId &&
+                    d.deviceDescriptor.idProduct === ptDevice.productId,
+            );
+            if (!device || !this.isSmartcardReader(device)) continue;
+
+            const exists = await this.#QMPCheckIfDeviceExists(ptDevice.vendorId, ptDevice.productId);
+            if (enabled && exists) {
+                logger.info(`Detaching smartcard reader for host pcscd: ${this.stringifyDevice(device)}`);
+                await this.#QMPRemoveDevice(ptDevice.vendorId, ptDevice.productId);
+            } else if (!enabled && !exists) {
+                logger.info(
+                    `Re-attaching smartcard reader after Smartcard Passthrough off: ${this.stringifyDevice(device)}`,
+                );
+                await this.#QMPAddDevice(device);
+            }
+        }
+    }
+
+    /**
      * Turns a USB device into a human-readable string
      * @param device The USB device to stringify
      * @returns A human-readable string representing the USB device
@@ -364,13 +394,16 @@ export class USBManager {
      */
     isSmartcardReader(device: Device): boolean {
         const CCID_CLASS = 0x0b;
+        let inspected = 0;
         try {
             const interfaces = device.configDescriptor?.interfaces ?? [];
             for (const alternate of interfaces) {
                 for (const descriptor of alternate) {
+                    inspected++;
                     if (descriptor.bInterfaceClass === CCID_CLASS) return true;
                 }
             }
+            if (inspected > 0) return false;
         } catch (e) {
             logger.error("Failed to read USB interface class");
             logger.error(e);

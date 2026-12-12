@@ -513,17 +513,6 @@ if ($lnkFiles) {
 
 
 # 4. UWP Apps
-# Start Menu names are the ones people look for. Package DisplayName is often a
-# resource id or an old product name (Windows 365 is shown to users as Windows App).
-$startAppNames = @{}
-try {
-    Get-StartApps -ErrorAction SilentlyContinue | ForEach-Object {
-        if ($_.AppID -and $_.Name) {
-            $startAppNames[$_.AppID] = $_.Name.Trim()
-        }
-    }
-} catch { }
-
 if (Get-Command Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue) {
     try {
         Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue |
@@ -541,17 +530,9 @@ if (Get-Command Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue) {
                 # Attempt to find logo and executable using Appxmanifest.xml
                 $logo, $appId = Get-ParseUWP -instLoc $app.InstallLocation
                 $launchArgs = "shell:AppsFolder\" + $app.PackageFamilyName + '!' + $appId
-                $aumid = $app.PackageFamilyName + '!' + $appId
 
                 if ($appId) { # check if we have appId
-                    # Prefer the Start Menu label so "Windows App" is not listed as "Windows 365".
-                    $name = $null
-                    if ($startAppNames.ContainsKey($aumid)) {
-                        $name = $startAppNames[$aumid]
-                    }
-                    if (-not $name) {
-                        $name = Get-UWPApplicationName -exePath $exePath -app $app
-                    }
+                    $name = Get-UWPApplicationName -app $app
                     if ($name) {
                         $base64 = Get-UWPBase64Logo -logo $logo -instLoc $app.InstallLocation
                         Add-AppToListIfValid -Name $name -InputPath $pathValue -Source "uwp" -logoBase64 $base64 -launchArg $launchArgs
