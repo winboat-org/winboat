@@ -18,6 +18,7 @@ import { QMPManager } from "./qmp";
 
 const nodeFetch: typeof import("node-fetch").default = require("node-fetch");
 const fs: typeof import("fs") = require("node:fs");
+const os: typeof import("os") = require("node:os");
 const path: typeof import("path") = require("node:path");
 const { promisify }: typeof import("util") = require("node:util");
 const { exec }: typeof import("child_process") = require("node:child_process");
@@ -33,6 +34,9 @@ enum CustomAppCommands {
 // Microsoft Windows App (the AVD / Windows 365 client). The Store package still
 // uses the Windows365 family name; the Start Menu label is "Windows App".
 const WINDOWS_APP_LAUNCH_ARG = "shell:AppsFolder\\MicrosoftCorporationII.Windows365_8wekyb3d8bbwe!Windows365";
+const PIN_HELPER_DIR = path.join(os.homedir(), "Downloads", "winboat-pin");
+const WINDOWS_APP_HELPER_ARGS =
+    '-sta -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \\\\tsclient\\pin\\enter-pin.ps1';
 
 const presetApps: WinApp[] = [
     {
@@ -71,8 +75,8 @@ const presetApps: WinApp[] = [
         Name: "Windows App",
         Icon: AppIcons[DEFAULT_ICON],
         Source: "internal",
-        Path: "explorer.exe",
-        Args: WINDOWS_APP_LAUNCH_ARG,
+        Path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        Args: WINDOWS_APP_HELPER_ARGS,
         Usage: 0,
     },
 ];
@@ -751,6 +755,7 @@ export class Winboat {
                 "-wallpaper",
                 this.#wbConfig?.config.multiMonitor === MultiMonitorMode.MultiMon ? "/multimon" : "",
                 `/scale-desktop:${this.#wbConfig?.config.scaleDesktop ?? 100}`,
+                app.Name === "Windows App" ? `/drive:pin,${PIN_HELPER_DIR}` : "",
                 `/wm-class:winboat-${cleanAppName}`,
                 `/app:program:${app.Path},name:${cleanAppName},cmd:"${app.Args}"`,
             ]);
