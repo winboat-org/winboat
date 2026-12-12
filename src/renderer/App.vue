@@ -296,32 +296,32 @@ dialog::backdrop {
 }
 
 /* Disable all animations when the setting is enabled */
-body.disable-animations,
-body.disable-animations *,
-body.disable-animations *::before,
-body.disable-animations *::after {
+main.disable-animations,
+main.disable-animations *,
+main.disable-animations *::before,
+main.disable-animations *::after {
     animation: none !important;
     transition: none !important;
 }
 
 /* Specifically disable Vue transition components */
-body.disable-animations .fade-enter-active,
-body.disable-animations .fade-leave-active,
-body.disable-animations .devices-move,
-body.disable-animations .devices-enter-active,
-body.disable-animations .devices-leave-active,
-body.disable-animations .menu-move,
-body.disable-animations .menu-enter-active,
-body.disable-animations .menu-leave-active,
-body.disable-animations .apps-move,
-body.disable-animations .apps-enter-active,
-body.disable-animations .apps-leave-active,
-body.disable-animations .bounce-enter-active,
-body.disable-animations .bounce-leave-active,
-body.disable-animations .bouncedown-enter-active,
-body.disable-animations .bouncedown-leave-active,
-body.disable-animations .bounce-in,
-body.disable-animations .bouncedown-in {
+main.disable-animations .fade-enter-active,
+main.disable-animations .fade-leave-active,
+main.disable-animations .devices-move,
+main.disable-animations .devices-enter-active,
+main.disable-animations .devices-leave-active,
+main.disable-animations .menu-move,
+main.disable-animations .menu-enter-active,
+main.disable-animations .menu-leave-active,
+main.disable-animations .apps-move,
+main.disable-animations .apps-enter-active,
+main.disable-animations .apps-leave-active,
+main.disable-animations .bounce-enter-active,
+main.disable-animations .bounce-leave-active,
+main.disable-animations .bouncedown-enter-active,
+main.disable-animations .bouncedown-leave-active,
+main.disable-animations .bounce-in,
+main.disable-animations .bouncedown-in {
     transition: none !important;
     animation: none !important;
 }

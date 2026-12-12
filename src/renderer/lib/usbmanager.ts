@@ -385,7 +385,7 @@ export class USBManager {
         } catch (e) {
             logger.error("Failed to classify USB device via lsusb");
             logger.error(e);
-            return false;
+            return true;
         }
     }
 

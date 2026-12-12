@@ -54,6 +54,11 @@
             "filter": ["**/*"]
         },
         {
+            "from": "./guest_server/scripts",
+            "to": "guest_server/scripts",
+            "filter": ["enter-pin.ps1"]
+        },
+        {
             "from": "./data",
             "to": "data",
             "filter": ["**/*"]

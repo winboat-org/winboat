@@ -20,8 +20,10 @@ const nodeFetch: typeof import("node-fetch").default = require("node-fetch");
 const fs: typeof import("fs") = require("node:fs");
 const os: typeof import("os") = require("node:os");
 const path: typeof import("path") = require("node:path");
+const process: typeof import("process") = require("node:process");
 const { promisify }: typeof import("util") = require("node:util");
 const { exec }: typeof import("child_process") = require("node:child_process");
+const remote: typeof import("@electron/remote") = require("@electron/remote");
 
 const execAsync = promisify(exec);
 const USAGE_PATH = path.join(WINBOAT_DIR, "appUsage.json");
@@ -35,8 +37,20 @@ enum CustomAppCommands {
 // uses the Windows365 family name; the Start Menu label is "Windows App".
 const WINDOWS_APP_LAUNCH_ARG = "shell:AppsFolder\\MicrosoftCorporationII.Windows365_8wekyb3d8bbwe!Windows365";
 const PIN_HELPER_DIR = path.join(os.homedir(), "Downloads", "winboat-pin");
+const PIN_HELPER_SCRIPT = "enter-pin.ps1";
 const WINDOWS_APP_HELPER_ARGS =
     '-sta -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \\\\tsclient\\pin\\enter-pin.ps1';
+
+function pinHelperSourcePath(): string {
+    return remote.app.isPackaged
+        ? path.join(process.resourcesPath, "guest_server", "scripts", PIN_HELPER_SCRIPT)
+        : path.join(remote.app.getAppPath(), "..", "..", "guest_server", "scripts", PIN_HELPER_SCRIPT);
+}
+
+function stagePinHelperForLaunch(): void {
+    fs.mkdirSync(PIN_HELPER_DIR, { recursive: true });
+    fs.copyFileSync(pinHelperSourcePath(), path.join(PIN_HELPER_DIR, PIN_HELPER_SCRIPT));
+}
 
 const presetApps: WinApp[] = [
     {
@@ -741,6 +755,10 @@ export class Winboat {
         // FreeRDP only redirects readers on the connection that carries /smartcard.
         // RemoteApp launches are separate connections from the desktop session.
         const smartcardArg = this.#wbConfig?.config.smartcardEnabled ? "/smartcard" : "";
+        const isWindowsApp = app.Name === "Windows App";
+        if (isWindowsApp) {
+            stagePinHelperForLaunch();
+        }
 
         if (app.Path == InternalApps.WINDOWS_DESKTOP) {
             args = args.concat([
@@ -755,7 +773,7 @@ export class Winboat {
                 "-wallpaper",
                 this.#wbConfig?.config.multiMonitor === MultiMonitorMode.MultiMon ? "/multimon" : "",
                 `/scale-desktop:${this.#wbConfig?.config.scaleDesktop ?? 100}`,
-                app.Name === "Windows App" ? `/drive:pin,${PIN_HELPER_DIR}` : "",
+                isWindowsApp ? `/drive:pin,${PIN_HELPER_DIR}` : "",
                 `/wm-class:winboat-${cleanAppName}`,
                 `/app:program:${app.Path},name:${cleanAppName},cmd:"${app.Args}"`,
             ]);
