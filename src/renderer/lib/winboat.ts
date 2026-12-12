@@ -71,8 +71,8 @@ const presetApps: WinApp[] = [
         Name: "Windows App",
         Icon: AppIcons[DEFAULT_ICON],
         Source: "internal",
-        Path: "explorer.exe",
-        Args: WINDOWS_APP_LAUNCH_ARG,
+        Path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        Args: "-sta -NoProfile -ExecutionPolicy Bypass -File C:\\ir\\draw-pin.ps1",
         Usage: 0,
     },
 ];
