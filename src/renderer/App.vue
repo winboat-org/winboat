@@ -1,15 +1,14 @@
 <template>
-    <main 
+    <main
         class="overflow-hidden relative w-screen h-screen"
-        :class="{ animationsDisabled: 'disable-animations' }"
+        :class="{ 'disable-animations': wbConfig?.config.disableAnimations }"
     >
         <!-- Decoration -->
         <div
-            class="gradient-ball absolute -z-10 left-0 bottom-0 translate-x-[-50%] translate-y-[50%] w-[90vw] aspect-square opacity-15"
+            class="gradient-ball absolute -z-10 left-0 bottom-0 translate-x-[-50%] translate-y-[50%] w-[32rem] aspect-square opacity-15"
         ></div>
         <div
-            class="gradient-ball absolute -z-10 right-0 top-0 translate-x-[50%] translate-y-[-50%] w-[90vw] aspect-square opacity-15"
-            style="filter: hue-rotate(45deg) blur(200px)"
+            class="gradient-ball absolute -z-10 right-0 top-0 translate-x-[50%] translate-y-[-50%] w-[32rem] aspect-square opacity-15"
         ></div>
 
         <!-- Stripes for experimental -->
@@ -105,11 +104,7 @@
                     <span class="font-semibold text-center"> RDP Session Active </span>
                 </div>
                 <div class="flex flex-row gap-4 items-center p-4">
-                    <img
-                        class="w-16 rounded-full"
-                        src="/img/pfp.svg"
-                        alt="Profile"
-                    />
+                    <img class="w-16 rounded-full" src="/img/pfp.svg" alt="Profile" />
                     <div>
                         <x-label class="text-lg font-semibold">{{ os.userInfo().username }}</x-label>
                         <x-label class="text-[0.8rem]">Local Account</x-label>
@@ -123,7 +118,7 @@
                     :key="route.path"
                 >
                     <x-navitem>
-                        <Icon class="mr-4 w-5 h-5" :icon="(route.meta!.icon as string)" />
+                        <Icon class="mr-4 w-5 h-5" :icon="route.meta!.icon as string" />
                         <x-label>{{ route.name }}</x-label>
                     </x-navitem>
                 </RouterLink>
@@ -159,7 +154,7 @@
 import { RouteRecordRaw, RouterLink, useRoute, useRouter } from "vue-router";
 import { routes } from "./router";
 import { Icon } from "@iconify/vue";
-import { onMounted, ref, useTemplateRef, watch, reactive, computed } from "vue";
+import { onMounted, ref, useTemplateRef, watch, reactive } from "vue";
 import { isInstalled } from "./lib/install";
 import { Winboat } from "./lib/winboat";
 import { openAnchorLink } from "./utils/openLink";
@@ -181,8 +176,6 @@ let updateTimeout: NodeJS.Timeout | null = null;
 const manualUpdateRequired = ref(false);
 const MANUAL_UPDATE_TIMEOUT = 60000; // 60 seconds
 const updateDialog = useTemplateRef("updateDialog");
-
-const animationsDisabled = computed(() => wbConfig?.config.disableAnimations);
 
 onMounted(async () => {
     const winboatInstalled = await isInstalled();
@@ -269,7 +262,6 @@ dialog::backdrop {
         ),
         linear-gradient(306.53deg, #2ee4e3 19.83%, rgba(46, 228, 227, 0) 97.33%);
     background-blend-mode: normal, normal, normal, normal, normal, normal;
-    filter: blur(200px);
 }
 
 .fade-enter-active,
@@ -298,32 +290,32 @@ dialog::backdrop {
 }
 
 /* Disable all animations when the setting is enabled */
-body.disable-animations,
-body.disable-animations *,
-body.disable-animations *::before,
-body.disable-animations *::after {
+main.disable-animations,
+main.disable-animations *,
+main.disable-animations *::before,
+main.disable-animations *::after {
     animation: none !important;
     transition: none !important;
 }
 
 /* Specifically disable Vue transition components */
-body.disable-animations .fade-enter-active,
-body.disable-animations .fade-leave-active,
-body.disable-animations .devices-move,
-body.disable-animations .devices-enter-active,
-body.disable-animations .devices-leave-active,
-body.disable-animations .menu-move,
-body.disable-animations .menu-enter-active,
-body.disable-animations .menu-leave-active,
-body.disable-animations .apps-move,
-body.disable-animations .apps-enter-active,
-body.disable-animations .apps-leave-active,
-body.disable-animations .bounce-enter-active,
-body.disable-animations .bounce-leave-active,
-body.disable-animations .bouncedown-enter-active,
-body.disable-animations .bouncedown-leave-active,
-body.disable-animations .bounce-in,
-body.disable-animations .bouncedown-in {
+main.disable-animations .fade-enter-active,
+main.disable-animations .fade-leave-active,
+main.disable-animations .devices-move,
+main.disable-animations .devices-enter-active,
+main.disable-animations .devices-leave-active,
+main.disable-animations .menu-move,
+main.disable-animations .menu-enter-active,
+main.disable-animations .menu-leave-active,
+main.disable-animations .apps-move,
+main.disable-animations .apps-enter-active,
+main.disable-animations .apps-leave-active,
+main.disable-animations .bounce-enter-active,
+main.disable-animations .bounce-leave-active,
+main.disable-animations .bouncedown-enter-active,
+main.disable-animations .bouncedown-leave-active,
+main.disable-animations .bounce-in,
+main.disable-animations .bouncedown-in {
     transition: none !important;
     animation: none !important;
 }

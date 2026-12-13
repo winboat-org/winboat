@@ -532,8 +532,7 @@ if (Get-Command Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue) {
                 $launchArgs = "shell:AppsFolder\" + $app.PackageFamilyName + '!' + $appId
 
                 if ($appId) { # check if we have appId
-                    # Get the best display name (UWP properties preferred)
-                    $name = Get-UWPApplicationName -exePath $exePath -app $app
+                    $name = Get-UWPApplicationName -app $app
                     if ($name) {
                         $base64 = Get-UWPBase64Logo -logo $logo -instLoc $app.InstallLocation
                         Add-AppToListIfValid -Name $name -InputPath $pathValue -Source "uwp" -logoBase64 $base64 -launchArg $launchArgs

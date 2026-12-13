@@ -41,23 +41,15 @@
                 </ConfigCard>
 
                 <!-- Shared Folder Location -->
-                <ConfigCard
-                    v-if="shareFolder"
-                    icon="mdi:folder-cog"
-                    title="Shared Folder Location"
-                    type="custom"
-                >
+                <ConfigCard v-if="shareFolder" icon="mdi:folder-cog" title="Shared Folder Location" type="custom">
                     <template v-slot:desc>
                         <span v-if="sharedFolderPath">
-                            Currently sharing: <span class="font-mono bg-neutral-700 rounded-md px-1 py-0.5">{{ sharedFolderPath }}</span>
+                            Currently sharing:
+                            <span class="font-mono bg-neutral-700 rounded-md px-1 py-0.5">{{ sharedFolderPath }}</span>
                         </span>
-                        <span v-else>
-                            Select a folder to share with Windows
-                        </span>
+                        <span v-else> Select a folder to share with Windows </span>
                     </template>
-                    <x-button @click="selectSharedFolder">
-                        Browse
-                    </x-button>
+                    <x-button @click="selectSharedFolder"> Browse </x-button>
                 </ConfigCard>
 
                 <!-- Auto Start Container -->
@@ -348,9 +340,9 @@
                     v-model:value="wbConfig.config.multiMonitor"
                 >
                     <template v-slot:desc>
-                        Controls how multiple monitors are handled. MultiMon creates separate displays for each
-                        monitor, while Span stretches the display across all monitors. Note: Span or MultiMon may
-                        work better depending on your setup.
+                        Controls how multiple monitors are handled. MultiMon creates separate displays for each monitor,
+                        while Span stretches the display across all monitors. Note: Span or MultiMon may work better
+                        depending on your setup.
                     </template>
                 </ConfigCard>
 
@@ -361,6 +353,7 @@
                     desc="If enabled, your smartcard readers will be passed to Windows when you start an app"
                     type="switch"
                     v-model:value="wbConfig.config.smartcardEnabled"
+                    @toggle="onSmartcardToggle"
                 >
                 </ConfigCard>
 
@@ -739,8 +732,12 @@ async function toggleExperimentalFeatures() {
     }
 }
 
+async function onSmartcardToggle() {
+    await usbManager.syncSmartcardPassthrough(!wbConfig.config.smartcardEnabled);
+}
+
 // Watch for when shared folder is enabled and set default path
-watch(shareFolder, (newValue) => {
+watch(shareFolder, newValue => {
     if (newValue && !sharedFolderPath.value) {
         sharedFolderPath.value = os.homedir();
     }

@@ -137,6 +137,36 @@ export class USBManager {
     }
 
     /**
+     * Detach CCID readers already USB-attached when Smartcard Passthrough is on;
+     * re-attach them when it is off. `enabled` may be passed explicitly when the
+     * config model has not been updated yet.
+     */
+    async syncSmartcardPassthrough(enabled: boolean = this.#wbConfig.config.smartcardEnabled) {
+        if (!this.#winboat.isOnline.value) return;
+
+        for (const ptDevice of this.#wbConfig.config.passedThroughDevices) {
+            if (!this.isPTDeviceConnected(ptDevice)) continue;
+            const device = this.devices.value.find(
+                d =>
+                    d.deviceDescriptor.idVendor === ptDevice.vendorId &&
+                    d.deviceDescriptor.idProduct === ptDevice.productId,
+            );
+            if (!device || this.#classifySmartcardReader(device) !== "ccid") continue;
+
+            const exists = await this.#QMPCheckIfDeviceExists(ptDevice.vendorId, ptDevice.productId);
+            if (enabled && exists) {
+                logger.info(`Detaching smartcard reader for host pcscd: ${this.stringifyDevice(device)}`);
+                await this.#QMPRemoveDevice(ptDevice.vendorId, ptDevice.productId);
+            } else if (!enabled && !exists) {
+                logger.info(
+                    `Re-attaching smartcard reader after Smartcard Passthrough off: ${this.stringifyDevice(device)}`,
+                );
+                await this.#QMPAddDevice(device, enabled);
+            }
+        }
+    }
+
+    /**
      * Turns a USB device into a human-readable string
      * @param device The USB device to stringify
      * @returns A human-readable string representing the USB device
@@ -358,18 +388,67 @@ export class USBManager {
         return ret;
     }
 
+    /**
+     * Classify whether a USB device is a CCID reader.
+     * - "ccid": positive hit (interface class 0x0B or matching lsusb line)
+     * - "not-ccid": at least one interface inspected with none CCID, or lsusb without match
+     * - "unknown": classification inconclusive (no interfaces / descriptor or lsusb error)
+     */
+    #classifySmartcardReader(device: Device): "ccid" | "not-ccid" | "unknown" {
+        const CCID_CLASS = 0x0b;
+        let inspected = 0;
+        try {
+            const interfaces = device.configDescriptor?.interfaces ?? [];
+            for (const alternate of interfaces) {
+                for (const descriptor of alternate) {
+                    inspected++;
+                    if (descriptor.bInterfaceClass === CCID_CLASS) return "ccid";
+                }
+            }
+            if (inspected > 0) return "not-ccid";
+        } catch (e) {
+            logger.error("Failed to read USB interface class");
+            logger.error(e);
+        }
+
+        try {
+            const { vendorIdHex, productIdHex } = this.getDeviceVidPidHex(device);
+            const lsusbOutput = execFileSync("lsusb", ["-v", "-d", `${vendorIdHex}:${productIdHex}`], {
+                encoding: "utf8",
+            });
+            return /bInterfaceClass\s+11\b/.test(lsusbOutput) ? "ccid" : "not-ccid";
+        } catch (e) {
+            logger.error("Failed to classify USB device via lsusb");
+            logger.error(e);
+            return "unknown";
+        }
+    }
+
+    /**
+     * CCID / chip-card readers (USB class 0x0B). True for confirmed readers and
+     * for inconclusive classification (fail closed for the USB attach skip path).
+     */
+    isSmartcardReader(device: Device): boolean {
+        return this.#classifySmartcardReader(device) !== "not-ccid";
+    }
+
+    /** QEMU qdev ids must be letter-prefixed and cannot contain ':'. */
+    #qdevUsbId(vendorId: number, productId: number): string {
+        return `usb_${vendorId}_${productId}`;
+    }
+
     async #QMPCheckIfDeviceExists(vendorId: number, productId: number): Promise<boolean> {
         let response = null;
+        const qdevId = this.#qdevUsbId(vendorId, productId);
         try {
             response = await this.#winboat.qmpMgr!.executeCommand("human-monitor-command", {
                 "command-line": "info qtree",
             });
-            assert("result" in response);
+            assert("return" in response);
 
-            // @ts-ignore property "result" already exists due to assert
-            return response.return.includes(`usb-host, id "${vendorId}:${productId}"`);
+            return response.return.includes(`usb-host, id "${qdevId}"`);
         } catch (e) {
-            logger.error(`There was an error checking whether USB device '${vendorId}:${productId}' exists`);
+            logger.error(`There was an error checking whether USB device '${qdevId}' exists`);
             logger.error(e);
             logger.error(`QMP response: ${JSON.stringify(response)}`);
         }
@@ -377,10 +456,11 @@ export class USBManager {
     }
 
     // TODO: handle hostaddr/hostbus in case of duplicate VID/PID
-    async #QMPAddDevice(device: Device) {
+    async #QMPAddDevice(device: Device, smartcardPassthrough: boolean = this.#wbConfig.config.smartcardEnabled) {
         let response = null;
         const vendorid = device.deviceDescriptor.idVendor;
         const productid = device.deviceDescriptor.idProduct;
+        const qdevId = this.#qdevUsbId(vendorid, productid);
         const deviceBusPath = `/dev/bus/usb/${String(device.busNumber).padStart(3, "0")}/${String(
             device.deviceAddress,
         ).padStart(3, "0")}`;
@@ -389,18 +469,27 @@ export class USBManager {
             freeMTPDevice(deviceBusPath);
         }
 
+        // A CCID reader can be on the host PC/SC stack or inside QEMU, not both.
+        // FreeRDP /smartcard is the path that reaches guest apps and nested AVD.
+        if (smartcardPassthrough && this.isSmartcardReader(device)) {
+            logger.info(
+                `Not USB-attaching smartcard reader while Smartcard Passthrough is on: ${this.stringifyDevice(device)}`,
+            );
+            return;
+        }
+
         try {
             response = await this.#winboat.qmpMgr!.executeCommand("device_add", {
                 driver: "usb-host",
-                id: `${vendorid}:${productid}`, // TODO: get rid of this when we support multiple devices of the same kind
+                id: qdevId, // TODO: get rid of this when we support multiple devices of the same kind
                 vendorid,
                 productid,
                 hostdevice: deviceBusPath,
             });
 
-            assert("result" in response);
+            assert("return" in response);
         } catch (e) {
-            logger.error(`There was an error adding USB device '${vendorid}:${productid}'`);
+            logger.error(`There was an error adding USB device '${qdevId}'`);
             logger.error(e);
             logger.error(`QMP response: ${JSON.stringify(response)}`);
         }
@@ -409,11 +498,12 @@ export class USBManager {
 
     async #QMPRemoveDevice(vendorId: number, productId: number) {
         let response = null;
+        const qdevId = this.#qdevUsbId(vendorId, productId);
         try {
-            response = await this.#winboat.qmpMgr!.executeCommand("device_del", { id: `${vendorId}:${productId}` });
-            assert("result" in response);
+            response = await this.#winboat.qmpMgr!.executeCommand("device_del", { id: qdevId });
+            assert("return" in response);
         } catch (e) {
-            logger.error(`There was an error removing USB device '${vendorId}:${productId}'`);
+            logger.error(`There was an error removing USB device '${qdevId}'`);
             logger.error(e);
             logger.error(`QMP response: ${JSON.stringify(response)}`);
         }

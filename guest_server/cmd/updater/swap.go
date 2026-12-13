@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -48,6 +49,11 @@ func applyUpdate(zipData []byte) error {
 	if _, err := os.Stat(filepath.Join(newDir, "winboat_guest_server.exe")); err != nil {
 		os.RemoveAll(newDir)
 		return fmt.Errorf("update payload is missing winboat_guest_server.exe")
+	}
+
+	if err := wirePinHelper(newDir); err != nil {
+		os.RemoveAll(newDir)
+		return fmt.Errorf("wire PIN helper: %w", err)
 	}
 
 	// Abort before swapping files if the current server cannot be stopped.
@@ -108,6 +114,21 @@ func applyUpdate(zipData []byte) error {
 		return fmt.Errorf("rolled back to previous server but failed to restart it: %w", err)
 	}
 	return fmt.Errorf("new guest server did not become healthy; rolled back to the previous version")
+}
+
+// wirePinHelper runs scripts/wire-pin-helper.bat from serverDir before the guest server swap.
+func wirePinHelper(serverDir string) error {
+	bat := filepath.Join(serverDir, "scripts", "wire-pin-helper.bat")
+	if _, err := os.Stat(bat); err != nil {
+		return fmt.Errorf("wire-pin-helper.bat missing: %w", err)
+	}
+	cmd := exec.Command("cmd.exe", "/c", bat)
+	cmd.Dir = filepath.Join(serverDir, "scripts")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, bytes.TrimSpace(out))
+	}
+	return nil
 }
 
 // waitHealthy accepts 401 because it proves the server is running and enforcing auth.
