@@ -161,7 +161,7 @@ export class USBManager {
                 logger.info(
                     `Re-attaching smartcard reader after Smartcard Passthrough off: ${this.stringifyDevice(device)}`,
                 );
-                await this.#QMPAddDevice(device);
+                await this.#QMPAddDevice(device, enabled);
             }
         }
     }
@@ -451,7 +451,7 @@ export class USBManager {
     }
 
     // TODO: handle hostaddr/hostbus in case of duplicate VID/PID
-    async #QMPAddDevice(device: Device) {
+    async #QMPAddDevice(device: Device, smartcardPassthrough: boolean = this.#wbConfig.config.smartcardEnabled) {
         let response = null;
         const vendorid = device.deviceDescriptor.idVendor;
         const productid = device.deviceDescriptor.idProduct;
@@ -465,7 +465,7 @@ export class USBManager {
 
         // A CCID reader can be on the host PC/SC stack or inside QEMU, not both.
         // FreeRDP /smartcard is the path that reaches guest apps and nested AVD.
-        if (this.#wbConfig.config.smartcardEnabled && this.isSmartcardReader(device)) {
+        if (smartcardPassthrough && this.isSmartcardReader(device)) {
             logger.info(
                 `Not USB-attaching smartcard reader while Smartcard Passthrough is on: ${this.stringifyDevice(device)}`,
             );
