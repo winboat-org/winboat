@@ -154,9 +154,14 @@ public class PinEntry : Form {
     HideConsole();
     if (skip!=IntPtr.Zero && !IsWindow(skip)) skip=IntPtr.Zero;
     if (pinned!=IntPtr.Zero) {
-      if (StillThere(pinned)) {
+      if (sent) {
+        if (!IsWindow(pinned)) {
+          skip=pinned;
+          Dismiss();
+          return;
+        }
         misses=0; target=pinned;
-        if (sent && unchecked(Environment.TickCount - sentAt) >= 8000) {
+        if (unchecked(Environment.TickCount - sentAt) >= 8000) {
           skip=pinned;
           Dismiss();
           return;
@@ -164,12 +169,18 @@ public class PinEntry : Form {
         if (!Visible) Show();
         BringFront(!placed);
         placed=true;
-        if (!sent) state.Text="Sign-in dialog is ready.";
+        return;
+      }
+      if (StillThere(pinned)) {
+        misses=0; target=pinned;
+        if (!Visible) Show();
+        BringFront(!placed);
+        placed=true;
+        state.Text="Sign-in dialog is ready.";
         return;
       }
       misses++;
       if (misses<2) return;
-      if (sent) skip=pinned;
       Dismiss();
       return;
     }
@@ -187,7 +198,8 @@ public class PinEntry : Form {
   void OnKey(object sender, KeyEventArgs e) { if (e.KeyCode==Keys.Return) { Submit(); e.SuppressKeyPress=true; } }
   void Submit() {
     string pin=box.Text;
-    if (pinned==IntPtr.Zero || !StillThere(pinned)) Look();
+    bool present=pinned!=IntPtr.Zero && (sent ? IsWindow(pinned) : StillThere(pinned));
+    if (!present) Look();
     target=pinned;
     if (target==IntPtr.Zero || string.IsNullOrEmpty(pin)) { state.Text="Dialog not ready, or PIN empty. Nothing sent."; return; }
     foreach (char ch in pin) {

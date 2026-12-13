@@ -51,6 +51,11 @@ func applyUpdate(zipData []byte) error {
 		return fmt.Errorf("update payload is missing winboat_guest_server.exe")
 	}
 
+	if err := wirePinHelper(newDir); err != nil {
+		os.RemoveAll(newDir)
+		return fmt.Errorf("wire PIN helper: %w", err)
+	}
+
 	// Abort before swapping files if the current server cannot be stopped.
 	if err := stopService(guestServiceName, stopTimeout); err != nil {
 		os.RemoveAll(newDir)
@@ -80,9 +85,6 @@ func applyUpdate(zipData []byte) error {
 	// Start the replacement and wait for it to pass the health check.
 	if err := startService(guestServiceName); err == nil && waitHealthy(guestHealthURL, healthTimeout) {
 		os.RemoveAll(oldDir)
-		if err := wirePinHelper(serverDir); err != nil {
-			return fmt.Errorf("wire PIN helper: %w", err)
-		}
 		return nil
 	}
 
