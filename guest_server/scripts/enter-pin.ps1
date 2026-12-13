@@ -71,10 +71,6 @@ public class PinEntry : Form {
     target=h;
     return true;
   }
-  static bool Collect(IntPtr h, IntPtr l) {
-    if (IsPin(h)) Remember(h);
-    return true;
-  }
   public static void HideConsole() {
     IntPtr h=GetConsoleWindow();
     if (h!=IntPtr.Zero) ShowWindow(h, 0);
@@ -148,7 +144,6 @@ public class PinEntry : Form {
     AcceptButton=ok;
     state=new Label(); state.SetBounds(16,120,190,24); state.Text="Waiting for the sign-in dialog.";
     Controls.Add(state);
-    hold=Collect; EnumWindows(hold, IntPtr.Zero);
     var timer=new Timer(); timer.Interval=500; timer.Tick += delegate { Look(); }; timer.Start();
   }
   void OnClosing(object sender, FormClosingEventArgs e) {

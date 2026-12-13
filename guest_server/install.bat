@@ -44,3 +44,5 @@ schtasks /create /tn "TimeSyncTask" /sc ONSTART /RL HIGHEST /tr "\"%WB_DIR%\serv
 
 :: Hidden PIN helper: winexe launcher + enter-pin.ps1 (Run key + in-session start)
 call "%WB_DIR%\server\scripts\wire-pin-helper.bat"
+if errorlevel 1 exit /b 1
+

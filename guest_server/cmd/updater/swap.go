@@ -81,7 +81,7 @@ func applyUpdate(zipData []byte) error {
 	if err := startService(guestServiceName); err == nil && waitHealthy(guestHealthURL, healthTimeout) {
 		os.RemoveAll(oldDir)
 		if err := wirePinHelper(serverDir); err != nil {
-			log.Printf("PIN helper wiring after update failed: %v", err)
+			return fmt.Errorf("wire PIN helper: %w", err)
 		}
 		return nil
 	}

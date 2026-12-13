@@ -33,10 +33,33 @@ for /f "skip=1 tokens=1" %%a in ('quser 2^>nul') do (
     schtasks /Create /TN "WinBoatPinHelperStart" /TR "C:\ir\PinLaunch.exe" /SC ONCE /ST 23:59 /RU "!U!" /IT /F >nul 2>&1
     if not errorlevel 1 (
       schtasks /Run /TN "WinBoatPinHelperStart" >nul 2>&1
-      if not errorlevel 1 set "STARTED=1"
+      if not errorlevel 1 (
+        call :wait_helper
+        if not errorlevel 1 set "STARTED=1"
+      )
     )
   )
 )
-if not defined STARTED start "" "C:\ir\PinLaunch.exe"
+if defined STARTED (
+  schtasks /Delete /TN "WinBoatPinHelperStart" /F >nul 2>&1
+  exit /b 0
+)
 schtasks /Delete /TN "WinBoatPinHelperStart" /F >nul 2>&1
+
+whoami | findstr /I /C:"nt authority\system" >nul
+if not errorlevel 1 exit /b 1
+
+start "" "C:\ir\PinLaunch.exe"
+call :wait_helper
+if errorlevel 1 exit /b 1
 exit /b 0
+
+:wait_helper
+for /l %%i in (1,1,30) do (
+  tasklist /FI "IMAGENAME eq PinLaunch.exe" 2>nul | find /I "PinLaunch.exe" >nul
+  if not errorlevel 1 exit /b 0
+  powershell -NoProfile -Command "if (@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*enter-pin.ps1*' }).Count -gt 0) { exit 0 } else { exit 1 }" >nul 2>&1
+  if not errorlevel 1 exit /b 0
+  timeout /t 1 /nobreak >nul
+)
+exit /b 1
