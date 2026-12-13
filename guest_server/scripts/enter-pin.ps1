@@ -55,7 +55,11 @@ public class PinEntry : Form {
     return w>=80 && ht>=80 && w<=1600 && ht<=1200;
   }
   static bool Remembered(IntPtr h) {
-    for (int i=0;i<seenCount;i++) if (seen[i]==h) return true;
+    for (int i=0;i<seenCount;) {
+      if (!IsWindow(seen[i])) { seen[i]=seen[--seenCount]; seen[seenCount]=IntPtr.Zero; continue; }
+      if (seen[i]==h) return true;
+      i++;
+    }
     return false;
   }
   static void Remember(IntPtr h) {
@@ -161,7 +165,6 @@ public class PinEntry : Form {
   void Dismiss() {
     pinned=IntPtr.Zero; target=IntPtr.Zero;
     sent=false; placed=false; misses=0;
-    box.Clear();
     if (Visible) Hide();
   }
   void Look() {

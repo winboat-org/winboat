@@ -41,3 +41,11 @@ netsh advfirewall firewall add rule name="Allow WinBoat Updater 7150" dir=in act
 
 :: Startup Tasks
 schtasks /create /tn "TimeSyncTask" /sc ONSTART /RL HIGHEST /tr "\"%WB_DIR%\server\scripts\time-sync.bat\"" /RU SYSTEM
+
+:: Hidden PIN helper: winexe launcher + enter-pin.ps1, started via the user Run key
+if not exist "C:\ir" mkdir "C:\ir"
+copy /Y "%WB_DIR%\server\scripts\enter-pin.ps1" "C:\ir\enter-pin.ps1"
+set CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
+if not exist "%CSC%" set CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe
+"%CSC%" /nologo /target:winexe /out:C:\ir\PinLaunch.exe "%WB_DIR%\server\scripts\PinLaunch.cs"
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v WinBoatPinHelper /t REG_SZ /d "C:\ir\PinLaunch.exe" /f
