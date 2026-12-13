@@ -77,6 +77,7 @@ if errorlevel 1 goto :fail_promote
 copy /Y "%STAGE%\PinLaunch.exe" "%IR%\PinLaunch.exe" >nul
 if errorlevel 1 goto :fail_promote
 
+call :stop_staged
 call :kill_helpers
 set "CUTOVER=1"
 
@@ -169,12 +170,12 @@ call :wait_helper
 exit /b 0
 
 :kill_helpers
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*enter-pin.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*-File *C:\ir\enter-pin.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 taskkill /F /IM PinLaunch.exe >nul 2>&1
 exit /b 0
 
 :stop_staged
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*ir.staging*enter-pin.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*-File *C:\ir.staging\enter-pin.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 exit /b 0
 
 :cleanup_temp
@@ -184,7 +185,7 @@ exit /b 0
 
 :wait_helper_staged
 for /l %%i in (1,1,30) do (
-  powershell -NoProfile -Command "if (@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*ir.staging*enter-pin.ps1*' }).Count -gt 0) { exit 0 } else { exit 1 }" >nul 2>&1
+  powershell -NoProfile -Command "if (@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*-File *C:\ir.staging\enter-pin.ps1*' }).Count -gt 0) { exit 0 } else { exit 1 }" >nul 2>&1
   if not errorlevel 1 exit /b 0
   timeout /t 1 /nobreak >nul
 )
@@ -192,7 +193,7 @@ exit /b 1
 
 :wait_helper
 for /l %%i in (1,1,30) do (
-  powershell -NoProfile -Command "if (@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*enter-pin.ps1*' }).Count -gt 0) { exit 0 } else { exit 1 }" >nul 2>&1
+  powershell -NoProfile -Command "if (@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*-File *C:\ir\enter-pin.ps1*' }).Count -gt 0) { exit 0 } else { exit 1 }" >nul 2>&1
   if not errorlevel 1 exit /b 0
   timeout /t 1 /nobreak >nul
 )
