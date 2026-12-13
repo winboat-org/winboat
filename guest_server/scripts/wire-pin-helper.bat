@@ -35,7 +35,9 @@ for /f "delims=" %%K in ('reg query HKU 2^>nul ^| findstr /C:"S-1-5-21-"') do (
 
 rem Confirm the staged script starts without touching live C:\ir or killing the running helper.
 set "STAGE_OK="
+set "SESSION_SEEN="
 for /f "skip=1 tokens=1" %%a in ('quser 2^>nul') do (
+  set "SESSION_SEEN=1"
   if not defined STAGE_OK (
     set "U=%%a"
     set "U=!U:>=!"
@@ -52,41 +54,28 @@ for /f "skip=1 tokens=1" %%a in ('quser 2^>nul') do (
 )
 schtasks /Delete /TN "WinBoatPinHelperStart" /F >nul 2>&1
 if not defined STAGE_OK (
-  whoami | findstr /I /C:"nt authority\system" >nul
-  if not errorlevel 1 (
-    call :stop_staged
-    copy /Y "%STAGE%\enter-pin.ps1" "%IR%\enter-pin.ps1" >nul
-    if errorlevel 1 (
-      rmdir /S /Q "%STAGE%" 2>nul
-      exit /b 1
-    )
-    copy /Y "%STAGE%\PinLaunch.exe" "%IR%\PinLaunch.exe" >nul
-    if errorlevel 1 (
-      rmdir /S /Q "%STAGE%" 2>nul
-      exit /b 1
-    )
-    rmdir /S /Q "%STAGE%" 2>nul
-    exit /b 0
-  )
-  start "" powershell.exe -sta -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\ir.staging\enter-pin.ps1"
-  call :wait_helper_staged
-  if errorlevel 1 (
+  if defined SESSION_SEEN (
     call :stop_staged
     rmdir /S /Q "%STAGE%" 2>nul
     exit /b 1
   )
+  call :stop_staged
+  call :backup_live
+  copy /Y "%STAGE%\enter-pin.ps1" "%IR%\enter-pin.ps1" >nul
+  if errorlevel 1 goto :fail_promote
+  copy /Y "%STAGE%\PinLaunch.exe" "%IR%\PinLaunch.exe" >nul
+  if errorlevel 1 goto :fail_promote
+  call :cleanup_temp
+  exit /b 0
 )
 
 rem Staged start confirmed. Backup live helper files, promote, then cut over.
-if exist "%BAK%" rmdir /S /Q "%BAK%" 2>nul
-mkdir "%BAK%"
-if exist "%IR%\enter-pin.ps1" copy /Y "%IR%\enter-pin.ps1" "%BAK%\enter-pin.ps1" >nul
-if exist "%IR%\PinLaunch.exe" copy /Y "%IR%\PinLaunch.exe" "%BAK%\PinLaunch.exe" >nul
+call :backup_live
 
 copy /Y "%STAGE%\enter-pin.ps1" "%IR%\enter-pin.ps1" >nul
-if errorlevel 1 goto :fail_after_touch
+if errorlevel 1 goto :fail_promote
 copy /Y "%STAGE%\PinLaunch.exe" "%IR%\PinLaunch.exe" >nul
-if errorlevel 1 goto :fail_after_touch
+if errorlevel 1 goto :fail_promote
 
 call :kill_helpers
 set "CUTOVER=1"
@@ -127,6 +116,28 @@ exit /b 0
 call :restore_previous
 call :cleanup_temp
 exit /b 1
+
+:fail_promote
+if exist "%BAK%\enter-pin.ps1" (
+  copy /Y "%BAK%\enter-pin.ps1" "%IR%\enter-pin.ps1" >nul
+) else (
+  del /F /Q "%IR%\enter-pin.ps1" 2>nul
+)
+if exist "%BAK%\PinLaunch.exe" (
+  copy /Y "%BAK%\PinLaunch.exe" "%IR%\PinLaunch.exe" >nul
+) else (
+  del /F /Q "%IR%\PinLaunch.exe" 2>nul
+)
+call :stop_staged
+call :cleanup_temp
+exit /b 1
+
+:backup_live
+if exist "%BAK%" rmdir /S /Q "%BAK%" 2>nul
+mkdir "%BAK%"
+if exist "%IR%\enter-pin.ps1" copy /Y "%IR%\enter-pin.ps1" "%BAK%\enter-pin.ps1" >nul
+if exist "%IR%\PinLaunch.exe" copy /Y "%IR%\PinLaunch.exe" "%BAK%\PinLaunch.exe" >nul
+exit /b 0
 
 :restore_previous
 if defined CUTOVER call :kill_helpers
