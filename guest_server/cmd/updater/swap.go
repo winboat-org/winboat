@@ -116,7 +116,7 @@ func applyUpdate(zipData []byte) error {
 	return fmt.Errorf("new guest server did not become healthy; rolled back to the previous version")
 }
 
-// wirePinHelper copies enter-pin.ps1, builds PinLaunch.exe, registers Run, and starts it.
+// wirePinHelper runs scripts/wire-pin-helper.bat from serverDir before the guest server swap.
 func wirePinHelper(serverDir string) error {
 	bat := filepath.Join(serverDir, "scripts", "wire-pin-helper.bat")
 	if _, err := os.Stat(bat); err != nil {
