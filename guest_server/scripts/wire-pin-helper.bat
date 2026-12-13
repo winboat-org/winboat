@@ -26,20 +26,12 @@ if not exist "%STAGE%\PinLaunch.exe" (
 )
 
 set "DEFAULT_OK="
-set "DEFAULT_LOADED="
-reg load "HKU\WinBoatDefault" "C:\Users\Default\NTUSER.DAT" >nul 2>&1
-if not errorlevel 1 (
-  set "DEFAULT_LOADED=1"
-  reg add "HKU\WinBoatDefault\Software\Microsoft\Windows\CurrentVersion\Run" /v WinBoatPinHelper /t REG_SZ /d "C:\ir\PinLaunch.exe" /f >nul 2>&1
-  if not errorlevel 1 set "DEFAULT_OK=1"
-)
-if defined DEFAULT_LOADED (
-  reg unload "HKU\WinBoatDefault" >nul 2>&1
-  if errorlevel 1 (
-    timeout /t 1 /nobreak >nul
-    reg unload "HKU\WinBoatDefault" >nul 2>&1
-  )
-  if errorlevel 1 set "DEFAULT_OK="
+set "HIVE_STUCK="
+call :write_default_runkey
+if defined HIVE_STUCK (
+  call :stop_staged
+  rmdir /S /Q "%STAGE%" 2>nul
+  exit /b 1
 )
 for /f "delims=" %%K in ('reg query HKU 2^>nul ^| findstr /C:"S-1-5-21-"') do (
   echo %%K | findstr /I "_Classes" >nul
@@ -86,6 +78,8 @@ if not defined STAGE_OK (
   copy /Y "%STAGE%\PinLaunch.exe" "%IR%\PinLaunch.exe" >nul
   if errorlevel 1 goto :fail_promote
   call :cleanup_temp
+  call :assert_default_unloaded
+  if errorlevel 1 exit /b 1
   exit /b 0
 )
 
@@ -120,6 +114,8 @@ for /f "skip=1 tokens=1" %%a in ('quser 2^>nul') do (
 if defined STARTED (
   schtasks /Delete /TN "WinBoatPinHelperStart" /F >nul 2>&1
   call :cleanup_temp
+  call :assert_default_unloaded
+  if errorlevel 1 exit /b 1
   exit /b 0
 )
 schtasks /Delete /TN "WinBoatPinHelperStart" /F >nul 2>&1
@@ -131,6 +127,8 @@ start "" "C:\ir\PinLaunch.exe"
 call :wait_helper
 if errorlevel 1 goto :fail_after_touch
 call :cleanup_temp
+call :assert_default_unloaded
+if errorlevel 1 exit /b 1
 exit /b 0
 
 :fail_after_touch
@@ -151,6 +149,51 @@ if exist "%BAK%\PinLaunch.exe" (
 )
 call :stop_staged
 call :cleanup_temp
+exit /b 1
+
+:assert_default_unloaded
+if defined HIVE_STUCK exit /b 1
+reg query "HKU\WinBoatDefault" >nul 2>&1
+if errorlevel 1 exit /b 0
+call :unload_default_hive
+if errorlevel 1 exit /b 1
+exit /b 0
+
+:write_default_runkey
+set "DEFAULT_OK="
+set "HIVE_STUCK="
+reg load "HKU\WinBoatDefault" "C:\Users\Default\NTUSER.DAT" >nul 2>&1
+if not errorlevel 1 goto :default_hive_ready
+reg query "HKU\WinBoatDefault" >nul 2>&1
+if errorlevel 1 exit /b 0
+call :unload_default_hive
+if errorlevel 1 (
+  set "HIVE_STUCK=1"
+  exit /b 1
+)
+reg load "HKU\WinBoatDefault" "C:\Users\Default\NTUSER.DAT" >nul 2>&1
+if errorlevel 1 exit /b 0
+:default_hive_ready
+reg add "HKU\WinBoatDefault\Software\Microsoft\Windows\CurrentVersion\Run" /v WinBoatPinHelper /t REG_SZ /d "C:\ir\PinLaunch.exe" /f >nul 2>&1
+if errorlevel 1 (
+  call :unload_default_hive
+  if errorlevel 1 set "HIVE_STUCK=1"
+  exit /b 1
+)
+call :unload_default_hive
+if errorlevel 1 (
+  set "HIVE_STUCK=1"
+  exit /b 1
+)
+set "DEFAULT_OK=1"
+exit /b 0
+
+:unload_default_hive
+reg unload "HKU\WinBoatDefault" >nul 2>&1
+if not errorlevel 1 exit /b 0
+timeout /t 1 /nobreak >nul
+reg unload "HKU\WinBoatDefault" >nul 2>&1
+if not errorlevel 1 exit /b 0
 exit /b 1
 
 :backup_live
