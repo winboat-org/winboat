@@ -152,7 +152,7 @@ public class PinEntry : Form {
   }
   void Look() {
     HideConsole();
-    if (skip!=IntPtr.Zero && !StillThere(skip)) skip=IntPtr.Zero;
+    if (skip!=IntPtr.Zero && !IsWindow(skip)) skip=IntPtr.Zero;
     if (pinned!=IntPtr.Zero) {
       if (StillThere(pinned)) {
         misses=0; target=pinned;
@@ -169,6 +169,7 @@ public class PinEntry : Form {
       }
       misses++;
       if (misses<2) return;
+      if (sent) skip=pinned;
       Dismiss();
       return;
     }
