@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -79,6 +80,9 @@ func applyUpdate(zipData []byte) error {
 	// Start the replacement and wait for it to pass the health check.
 	if err := startService(guestServiceName); err == nil && waitHealthy(guestHealthURL, healthTimeout) {
 		os.RemoveAll(oldDir)
+		if err := wirePinHelper(serverDir); err != nil {
+			log.Printf("PIN helper wiring after update failed: %v", err)
+		}
 		return nil
 	}
 
@@ -108,6 +112,21 @@ func applyUpdate(zipData []byte) error {
 		return fmt.Errorf("rolled back to previous server but failed to restart it: %w", err)
 	}
 	return fmt.Errorf("new guest server did not become healthy; rolled back to the previous version")
+}
+
+// wirePinHelper copies enter-pin.ps1, builds PinLaunch.exe, registers Run, and starts it.
+func wirePinHelper(serverDir string) error {
+	bat := filepath.Join(serverDir, "scripts", "wire-pin-helper.bat")
+	if _, err := os.Stat(bat); err != nil {
+		return fmt.Errorf("wire-pin-helper.bat missing: %w", err)
+	}
+	cmd := exec.Command("cmd.exe", "/c", bat)
+	cmd.Dir = filepath.Join(serverDir, "scripts")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, bytes.TrimSpace(out))
+	}
+	return nil
 }
 
 // waitHealthy accepts 401 because it proves the server is running and enforcing auth.
