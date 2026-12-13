@@ -432,18 +432,23 @@ export class USBManager {
         return this.#classifySmartcardReader(device) !== "not-ccid";
     }
 
+    /** QEMU qdev ids must be letter-prefixed and cannot contain ':'. */
+    #qdevUsbId(vendorId: number, productId: number): string {
+        return `usb_${vendorId}_${productId}`;
+    }
+
     async #QMPCheckIfDeviceExists(vendorId: number, productId: number): Promise<boolean> {
         let response = null;
+        const qdevId = this.#qdevUsbId(vendorId, productId);
         try {
             response = await this.#winboat.qmpMgr!.executeCommand("human-monitor-command", {
                 "command-line": "info qtree",
             });
-            assert("result" in response);
+            assert("return" in response);
 
-            // @ts-ignore property "result" already exists due to assert
-            return response.return.includes(`usb-host, id "${vendorId}:${productId}"`);
+            return response.return.includes(`usb-host, id "${qdevId}"`);
         } catch (e) {
-            logger.error(`There was an error checking whether USB device '${vendorId}:${productId}' exists`);
+            logger.error(`There was an error checking whether USB device '${qdevId}' exists`);
             logger.error(e);
             logger.error(`QMP response: ${JSON.stringify(response)}`);
         }
@@ -455,6 +460,7 @@ export class USBManager {
         let response = null;
         const vendorid = device.deviceDescriptor.idVendor;
         const productid = device.deviceDescriptor.idProduct;
+        const qdevId = this.#qdevUsbId(vendorid, productid);
         const deviceBusPath = `/dev/bus/usb/${String(device.busNumber).padStart(3, "0")}/${String(
             device.deviceAddress,
         ).padStart(3, "0")}`;
@@ -475,15 +481,15 @@ export class USBManager {
         try {
             response = await this.#winboat.qmpMgr!.executeCommand("device_add", {
                 driver: "usb-host",
-                id: `${vendorid}:${productid}`, // TODO: get rid of this when we support multiple devices of the same kind
+                id: qdevId, // TODO: get rid of this when we support multiple devices of the same kind
                 vendorid,
                 productid,
                 hostdevice: deviceBusPath,
             });
 
-            assert("result" in response);
+            assert("return" in response);
         } catch (e) {
-            logger.error(`There was an error adding USB device '${vendorid}:${productid}'`);
+            logger.error(`There was an error adding USB device '${qdevId}'`);
             logger.error(e);
             logger.error(`QMP response: ${JSON.stringify(response)}`);
         }
@@ -492,11 +498,12 @@ export class USBManager {
 
     async #QMPRemoveDevice(vendorId: number, productId: number) {
         let response = null;
+        const qdevId = this.#qdevUsbId(vendorId, productId);
         try {
-            response = await this.#winboat.qmpMgr!.executeCommand("device_del", { id: `${vendorId}:${productId}` });
-            assert("result" in response);
+            response = await this.#winboat.qmpMgr!.executeCommand("device_del", { id: qdevId });
+            assert("return" in response);
         } catch (e) {
-            logger.error(`There was an error removing USB device '${vendorId}:${productId}'`);
+            logger.error(`There was an error removing USB device '${qdevId}'`);
             logger.error(e);
             logger.error(`QMP response: ${JSON.stringify(response)}`);
         }
