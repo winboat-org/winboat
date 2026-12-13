@@ -21,7 +21,9 @@ public class PinEntry : Form {
   bool placed;
   bool sent;
   int misses;
+  int sentAt;
   static IntPtr pinned;
+  static IntPtr skip;
   static byte[] code = new byte[]{83,72,131,236,32,72,137,203,72,139,11,139,83,16,76,139,67,24,69,49,201,72,139,67,8,255,208,72,131,196,32,91,49,192,195};
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc lp, IntPtr l);
   [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -53,7 +55,7 @@ public class PinEntry : Form {
     return w>=80 && ht>=80 && w<=1600 && ht<=1200;
   }
   static bool One(IntPtr h, IntPtr l) {
-    if (target!=IntPtr.Zero || !IsPin(h)) return true;
+    if (h==skip || target!=IntPtr.Zero || !IsPin(h)) return true;
     target=h;
     return true;
   }
@@ -145,14 +147,20 @@ public class PinEntry : Form {
   }
   void Dismiss() {
     pinned=IntPtr.Zero; target=IntPtr.Zero;
-    sent=false; placed=false; misses=0;
+    sent=false; placed=false; misses=0; sentAt=0;
     if (Visible) Hide();
   }
   void Look() {
     HideConsole();
+    if (skip!=IntPtr.Zero && !StillThere(skip)) skip=IntPtr.Zero;
     if (pinned!=IntPtr.Zero) {
       if (StillThere(pinned)) {
         misses=0; target=pinned;
+        if (sent && unchecked(Environment.TickCount - sentAt) >= 8000) {
+          skip=pinned;
+          Dismiss();
+          return;
+        }
         if (!Visible) Show();
         BringFront(!placed);
         placed=true;
@@ -169,7 +177,7 @@ public class PinEntry : Form {
       if (Visible) Dismiss();
       return;
     }
-    pinned=target; misses=0; sent=false;
+    pinned=target; misses=0; sent=false; sentAt=0;
     state.Text="Sign-in dialog is ready.";
     if (!Visible) Show();
     BringFront(true);
@@ -190,7 +198,7 @@ public class PinEntry : Form {
       return;
     }
     box.Clear();
-    sent=true; misses=0;
+    sent=true; misses=0; sentAt=Environment.TickCount;
     state.Text="PIN sent.";
     BringFront(false);
   }
