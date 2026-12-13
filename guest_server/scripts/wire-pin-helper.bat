@@ -55,8 +55,18 @@ if not defined STAGE_OK (
   whoami | findstr /I /C:"nt authority\system" >nul
   if not errorlevel 1 (
     call :stop_staged
+    copy /Y "%STAGE%\enter-pin.ps1" "%IR%\enter-pin.ps1" >nul
+    if errorlevel 1 (
+      rmdir /S /Q "%STAGE%" 2>nul
+      exit /b 1
+    )
+    copy /Y "%STAGE%\PinLaunch.exe" "%IR%\PinLaunch.exe" >nul
+    if errorlevel 1 (
+      rmdir /S /Q "%STAGE%" 2>nul
+      exit /b 1
+    )
     rmdir /S /Q "%STAGE%" 2>nul
-    exit /b 1
+    exit /b 0
   )
   start "" powershell.exe -sta -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\ir.staging\enter-pin.ps1"
   call :wait_helper_staged
@@ -79,6 +89,7 @@ copy /Y "%STAGE%\PinLaunch.exe" "%IR%\PinLaunch.exe" >nul
 if errorlevel 1 goto :fail_after_touch
 
 call :kill_helpers
+set "CUTOVER=1"
 
 set "STARTED="
 for /f "skip=1 tokens=1" %%a in ('quser 2^>nul') do (
@@ -118,7 +129,7 @@ call :cleanup_temp
 exit /b 1
 
 :restore_previous
-call :kill_helpers
+if defined CUTOVER call :kill_helpers
 if exist "%BAK%\enter-pin.ps1" copy /Y "%BAK%\enter-pin.ps1" "%IR%\enter-pin.ps1" >nul
 if exist "%BAK%\PinLaunch.exe" copy /Y "%BAK%\PinLaunch.exe" "%IR%\PinLaunch.exe" >nul
 if not exist "%IR%\PinLaunch.exe" exit /b 0
