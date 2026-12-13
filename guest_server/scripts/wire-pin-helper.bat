@@ -25,7 +25,22 @@ if not exist "%STAGE%\PinLaunch.exe" (
   exit /b 1
 )
 
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v WinBoatPinHelper /t REG_SZ /d "C:\ir\PinLaunch.exe" /f >nul 2>&1
+set "DEFAULT_OK="
+set "DEFAULT_LOADED="
+reg load "HKU\WinBoatDefault" "C:\Users\Default\NTUSER.DAT" >nul 2>&1
+if not errorlevel 1 (
+  set "DEFAULT_LOADED=1"
+  reg add "HKU\WinBoatDefault\Software\Microsoft\Windows\CurrentVersion\Run" /v WinBoatPinHelper /t REG_SZ /d "C:\ir\PinLaunch.exe" /f >nul 2>&1
+  if not errorlevel 1 set "DEFAULT_OK=1"
+)
+if defined DEFAULT_LOADED (
+  reg unload "HKU\WinBoatDefault" >nul 2>&1
+  if errorlevel 1 (
+    timeout /t 1 /nobreak >nul
+    reg unload "HKU\WinBoatDefault" >nul 2>&1
+  )
+  if errorlevel 1 set "DEFAULT_OK="
+)
 for /f "delims=" %%K in ('reg query HKU 2^>nul ^| findstr /C:"S-1-5-21-"') do (
   echo %%K | findstr /I "_Classes" >nul
   if errorlevel 1 (
@@ -55,6 +70,11 @@ for /f "skip=1 tokens=1" %%a in ('quser 2^>nul') do (
 schtasks /Delete /TN "WinBoatPinHelperStart" /F >nul 2>&1
 if not defined STAGE_OK (
   if defined SESSION_SEEN (
+    call :stop_staged
+    rmdir /S /Q "%STAGE%" 2>nul
+    exit /b 1
+  )
+  if not defined DEFAULT_OK (
     call :stop_staged
     rmdir /S /Q "%STAGE%" 2>nul
     exit /b 1
@@ -170,12 +190,12 @@ call :wait_helper
 exit /b 0
 
 :kill_helpers
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*-File *C:\ir\enter-pin.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+powershell -NoProfile -Command "$d='C:\ir'; $s=$d+[char]92+'enter-pin.ps1'; Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -and ($_.CommandLine.IndexOf('-File') -ge 0) -and ($_.CommandLine.IndexOf($s) -ge 0) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 taskkill /F /IM PinLaunch.exe >nul 2>&1
 exit /b 0
 
 :stop_staged
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*-File *C:\ir.staging\enter-pin.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+powershell -NoProfile -Command "$d='C:\ir.staging'; $s=$d+[char]92+'enter-pin.ps1'; Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -and ($_.CommandLine.IndexOf('-File') -ge 0) -and ($_.CommandLine.IndexOf($s) -ge 0) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 exit /b 0
 
 :cleanup_temp
@@ -185,7 +205,7 @@ exit /b 0
 
 :wait_helper_staged
 for /l %%i in (1,1,30) do (
-  powershell -NoProfile -Command "if (@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*-File *C:\ir.staging\enter-pin.ps1*' }).Count -gt 0) { exit 0 } else { exit 1 }" >nul 2>&1
+  powershell -NoProfile -Command "$d='C:\ir.staging'; $s=$d+[char]92+'enter-pin.ps1'; if (@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -and ($_.CommandLine.IndexOf('-File') -ge 0) -and ($_.CommandLine.IndexOf($s) -ge 0) }).Count -gt 0) { exit 0 } else { exit 1 }" >nul 2>&1
   if not errorlevel 1 exit /b 0
   timeout /t 1 /nobreak >nul
 )
@@ -193,7 +213,7 @@ exit /b 1
 
 :wait_helper
 for /l %%i in (1,1,30) do (
-  powershell -NoProfile -Command "if (@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*-File *C:\ir\enter-pin.ps1*' }).Count -gt 0) { exit 0 } else { exit 1 }" >nul 2>&1
+  powershell -NoProfile -Command "$d='C:\ir'; $s=$d+[char]92+'enter-pin.ps1'; if (@(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -and ($_.CommandLine.IndexOf('-File') -ge 0) -and ($_.CommandLine.IndexOf($s) -ge 0) }).Count -gt 0) { exit 0 } else { exit 1 }" >nul 2>&1
   if not errorlevel 1 exit /b 0
   timeout /t 1 /nobreak >nul
 )
