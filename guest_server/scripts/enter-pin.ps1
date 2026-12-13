@@ -44,8 +44,6 @@ public class PinEntry : Form {
   [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
   [DllImport("kernel32.dll")] static extern bool FreeConsole();
   public struct RECT { public int L,T,R,B; }
-  static IntPtr[] seen = new IntPtr[16];
-  static int seenCount;
   static bool IsPin(IntPtr h) {
     StringBuilder c=new StringBuilder(256), t=new StringBuilder(256);
     GetClassName(h,c,256); GetWindowText(h,t,256);
@@ -54,20 +52,8 @@ public class PinEntry : Form {
     int w=r.R-r.L, ht=r.B-r.T;
     return w>=80 && ht>=80 && w<=1600 && ht<=1200;
   }
-  static bool Remembered(IntPtr h) {
-    for (int i=0;i<seenCount;) {
-      if (!IsWindow(seen[i])) { seen[i]=seen[--seenCount]; seen[seenCount]=IntPtr.Zero; continue; }
-      if (seen[i]==h) return true;
-      i++;
-    }
-    return false;
-  }
-  static void Remember(IntPtr h) {
-    if (h==IntPtr.Zero || Remembered(h) || seenCount>=16) return;
-    seen[seenCount++]=h;
-  }
   static bool One(IntPtr h, IntPtr l) {
-    if (target!=IntPtr.Zero || Remembered(h) || !IsPin(h)) return true;
+    if (target!=IntPtr.Zero || !IsPin(h)) return true;
     target=h;
     return true;
   }
@@ -203,11 +189,10 @@ public class PinEntry : Form {
       state.Text="Could not reach the sign-in dialog.";
       return;
     }
-    Remember(pinned);
-    pinned=IntPtr.Zero; target=IntPtr.Zero;
-    sent=false; placed=false; misses=0;
     box.Clear();
-    if (Visible) Hide();
+    sent=true; misses=0;
+    state.Text="PIN sent.";
+    BringFront(false);
   }
 }
 '@ -ReferencedAssemblies System.Windows.Forms,System.Drawing
