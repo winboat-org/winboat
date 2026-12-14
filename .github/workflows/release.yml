@@ -21,9 +21,7 @@ on:
 jobs:
     build:
         runs-on: ubuntu-22.04
-        if: >-
-            (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) ||
-            (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type != 'guest-server-only')
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'linux-only'
         steps:
             - name: Checkout code
               uses: actions/checkout@v6
@@ -145,7 +143,7 @@ jobs:
     release:
         runs-on: ubuntu-22.04
         if: >-
-            startsWith(github.ref, 'refs/tags/') ||
+            github.event_name == 'push' ||
             (github.event_name == 'workflow_dispatch' && github.event.inputs.build_type == 'all')
         steps:
             - name: Checkout code
@@ -161,6 +159,8 @@ jobs:
               run: |
                   if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
                     echo "Manual workflow triggered with build type: ${{ github.event.inputs.build_type }}"
+                  elif [ "${{ github.ref }}" = "refs/heads/main" ]; then
+                    echo "Release workflow triggered by push to main"
                   else
                     echo "Release workflow triggered by tag: ${{ github.ref_name }}"
                   fi
@@ -184,9 +184,25 @@ jobs:
                   ELECTRON_BUILDER_COMPRESSION_LEVEL: 5
             - name: Zip unpacked variant
               run: cd dist && zip -r winboat-linux-unpacked.zip linux-unpacked/
+            - name: Resolve release tag
+              id: rel
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+                  REF: ${{ github.ref }}
+                  REF_NAME: ${{ github.ref_name }}
+              run: |
+                  if [ "$EVENT_NAME" = "push" ] && [[ "$REF" == refs/tags/* ]]; then
+                    echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
+                  else
+                    VERSION=$(bun -e "const p=require('./package.json'); process.stdout.write(p.version)")
+                    echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+                  fi
             - name: Create GitHub Release
               uses: softprops/action-gh-release@v3
               with:
+                  tag_name: ${{ steps.rel.outputs.tag }}
+                  target_commitish: ${{ github.sha }}
+                  make_latest: true
                   files: |
                       dist/*.AppImage
                       dist/*.deb
