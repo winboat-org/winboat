@@ -32,7 +32,10 @@ enum CustomAppCommands {
 
 // Microsoft Windows App (the AVD / Windows 365 client). The Store package still
 // uses the Windows365 family name; the Start Menu label is "Windows App".
-const WINDOWS_APP_LAUNCH_ARG = "shell:AppsFolder\\MicrosoftCorporationII.Windows365_8wekyb3d8bbwe!Windows365";
+// LaunchUwp.exe activates this AUMID. Publishing explorer.exe shell:AppsFolder
+// makes Explorer the RemoteApp window, so Windows App never opens.
+const WINDOWS_APP_AUMID = "MicrosoftCorporationII.Windows365_8wekyb3d8bbwe!Windows365";
+const UWP_LAUNCHER = "C:\\Program Files\\WinBoat\\server\\scripts\\LaunchUwp.exe";
 const WINDOWS_APP_ICON =
     "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAACgElEQVR4nO3bUVLCMBRAUXDcjSxQVyALxPXgh8OH0NKEJC9J7z3/TrXv9rXF4XCQJElEx9CjfV6uoceb2fkUMpu2B3Hg9TQKok0ADr6dyiHUDcDBx6kUQp0AHHw/hSG8Ff8CDr+vwvNfFoDDH0PBHF5bHw5+XJm3hPwN4PDHljmfvAAc/hwy5lT+EKippQfg1T+XxHmlBeDw55Qwt+0AHP7cNubnMwDc8wC8+vfhyRzdAHDrAXj178vKPN0AcMsBePXv08Jc3QBwBgBnAHCPAXj/37e7+boB4AwAzgDgDADOAOAMAM4A4AwA7j36gNfvj+hDTuf49RN2LDcAnAHAGQCcAcAZAJwBwBkAnAHAGQBc+CeBWyI/BetlpE9D3QBwBgBnAHAGAGcAcAYAN9xr4EivSARuADgDgDMAOAOAMwA4A4Ab7jXQ/wbGcgPAGQCcAcAZAJwBwBkAnAHAGQCcAcAZAJwBwBkAnAHAGQCcAcAZAJwBwBkAnAHAGQCcAcAZAJwBwBkAnAHAGQCcAcAZANxwXw4d6YuTBG4AuPAACF//LhF9ftwAcF0CcAss63Feum0AI/iv1/noegswgj89z0P318DbH098/RvhAugewM0IJ4PItwA4A4AzADgDgHsM4Hw6dvg9FOVuvm4AOAOAMwC45QB8Dtinhbm6AeDWA3AL7MvKPN0AcM8DcAvsw5M5ugHgtgNwC8xtY35pG8AI5pQwt/RbgBHMJXFePgPA5QXgFphDxpzyN4ARjC1zPmXD/Lxci35e9bx4YZY9A7gNxlAwh/KHQCPoq/D81x2et4Q4lS68NlevIbRTeeO2Xd+GUE+jW23s/dsg0vlsJUlq6xfJZIBumI2e9QAAAABJRU5ErkJggg==";
 
@@ -73,8 +76,8 @@ const presetApps: WinApp[] = [
         Name: "Windows App",
         Icon: WINDOWS_APP_ICON,
         Source: "internal",
-        Path: "explorer.exe",
-        Args: WINDOWS_APP_LAUNCH_ARG,
+        Path: UWP_LAUNCHER,
+        Args: WINDOWS_APP_AUMID,
         Usage: 0,
     },
 ];
@@ -129,7 +132,7 @@ class AppManager {
     async updateAppCache(options: { forceRead?: boolean } = {}) {
         const res = await nodeFetch(`${WINBOAT_API_URL}/apps`, { headers: guestAuthHeaders() });
         const newApps = ((await res.json()) as WinApp[]).filter(
-            app => app.Name !== "Windows App" && app.Args !== WINDOWS_APP_LAUNCH_ARG,
+            app => app.Name !== "Windows App" && app.Args !== WINDOWS_APP_AUMID,
         );
         newApps.push(...presetApps, ...this.#wbConfig!.config.customApps);
 

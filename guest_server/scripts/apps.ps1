@@ -525,11 +525,13 @@ if (Get-Command Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue) {
             } |
             ForEach-Object {
                 $app = $_
-                $pathValue = "explorer.exe"
+                # shell:AppsFolder via explorer.exe is the RemoteApp window itself,
+                # so Store apps opened Explorer instead of the packaged app.
+                $pathValue = "C:\Program Files\WinBoat\server\scripts\LaunchUwp.exe"
 
                 # Attempt to find logo and executable using Appxmanifest.xml
                 $logo, $appId = Get-ParseUWP -instLoc $app.InstallLocation
-                $launchArgs = "shell:AppsFolder\" + $app.PackageFamilyName + '!' + $appId
+                $launchArgs = $app.PackageFamilyName + '!' + $appId
 
                 if ($appId) { # check if we have appId
                     $name = Get-UWPApplicationName -app $app
