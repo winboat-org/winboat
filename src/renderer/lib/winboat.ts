@@ -113,6 +113,64 @@ function remoteAppArgument(program: string, name: string, args: string): string 
     return `/app:${fields.join(",")}`;
 }
 
+const RAIL_TITLED_WINDOW = /^\s+(0x[0-9a-f]+) "([^"]*)": \("[^"]*" "([^"]*)"\)\s+(\d+)x(\d+)/i;
+const RAIL_UNTITLED_WINDOW = /^\s+(0x[0-9a-f]+) \(has no name\): \("[^"]*" "([^"]*)"\)\s+(\d+)x(\d+)/i;
+
+// explorer.exe RemoteApp publishes the whole shell. An AVD login then shows the
+// real desktop plus a blank frame. The blank frame covers the desktop, and the
+// window manager leaves the desktop iconic while it is still painted, so clicks
+// never arrive. Hide the blank frame and restore the desktop while it is iconic.
+function startWindowsAppWindowWatch(wmClass: string): () => void {
+    let stopped = false;
+    const tick = async () => {
+        if (stopped) return;
+        let tree = "";
+        try {
+            tree = (await execFileAsync("xwininfo", ["-root", "-tree"])).stdout;
+        } catch {
+            return;
+        }
+        let desktopId = "";
+        let desktopArea = 0;
+        for (const line of tree.split("\n")) {
+            const untitled = line.match(RAIL_UNTITLED_WINDOW);
+            if (untitled && untitled[2] === wmClass) {
+                const width = Number(untitled[3]);
+                const height = Number(untitled[4]);
+                if (width > 400 && height > 400) {
+                    await execFileAsync("xdotool", ["windowunmap", untitled[1]]).catch(() => undefined);
+                }
+                continue;
+            }
+            const titled = line.match(RAIL_TITLED_WINDOW);
+            if (!titled || titled[3] !== wmClass || titled[2] === "") continue;
+            const area = Number(titled[4]) * Number(titled[5]);
+            if (area > desktopArea) {
+                desktopArea = area;
+                desktopId = titled[1];
+            }
+        }
+        if (!desktopId) return;
+        try {
+            const state = (await execFileAsync("xprop", ["-id", desktopId, "WM_STATE"])).stdout;
+            const mapped = (await execFileAsync("xwininfo", ["-id", desktopId])).stdout.includes("IsViewable");
+            if (mapped && state.includes("Iconic")) {
+                await execFileAsync("xdotool", ["windowactivate", "--sync", desktopId]);
+            }
+        } catch {
+            return;
+        }
+    };
+    const timer = setInterval(() => {
+        void tick();
+    }, 1000);
+    void tick();
+    return () => {
+        stopped = true;
+        clearInterval(timer);
+    };
+}
+
 /**
  * For specifying custom behavior when launching an app (e.g. novnc)
  * Maps a {@link WinApp.Path} to a callback, which is called in {@link Winboat.launchApp} if specified
@@ -778,6 +836,8 @@ export class Winboat {
             return;
         }
 
+        const stopWindowWatch =
+            app.Args === WINDOWS_APP_LAUNCH_ARG ? startWindowsAppWindowWatch(`winboat-${cleanAppName}`) : undefined;
         try {
             const safeToLogArgs = freeRDPInstallation.stringifyExec(args).replace(/\/p:[^ ]+/g, "/p:********");
             logger.info(`Launch FreeRDP with command:\n${safeToLogArgs}`);
@@ -803,6 +863,8 @@ export class Winboat {
                     logger.warn(`FreeRDP process returned error code '${execError.code}'`);
                 }
             }
+        } finally {
+            stopWindowWatch?.();
         }
     }
 
