@@ -32,10 +32,8 @@ enum CustomAppCommands {
 
 // Microsoft Windows App (the AVD / Windows 365 client). The Store package still
 // uses the Windows365 family name; the Start Menu label is "Windows App".
-// LaunchUwp.exe activates this AUMID. Publishing explorer.exe shell:AppsFolder
-// makes Explorer the RemoteApp window, so Windows App never opens.
 const WINDOWS_APP_AUMID = "MicrosoftCorporationII.Windows365_8wekyb3d8bbwe!Windows365";
-const UWP_LAUNCHER = "C:\\Program Files\\WinBoat\\server\\scripts\\LaunchUwp.exe";
+const WINDOWS_APP_LAUNCH_ARG = `shell:AppsFolder\\${WINDOWS_APP_AUMID}`;
 const WINDOWS_APP_ICON =
     "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAACgElEQVR4nO3bUVLCMBRAUXDcjSxQVyALxPXgh8OH0NKEJC9J7z3/TrXv9rXF4XCQJElEx9CjfV6uoceb2fkUMpu2B3Hg9TQKok0ADr6dyiHUDcDBx6kUQp0AHHw/hSG8Ff8CDr+vwvNfFoDDH0PBHF5bHw5+XJm3hPwN4PDHljmfvAAc/hwy5lT+EKippQfg1T+XxHmlBeDw55Qwt+0AHP7cNubnMwDc8wC8+vfhyRzdAHDrAXj178vKPN0AcMsBePXv08Jc3QBwBgBnAHCPAXj/37e7+boB4AwAzgDgDADOAOAMAM4A4AwA7j36gNfvj+hDTuf49RN2LDcAnAHAGQCcAcAZAJwBwBkAnAHAGQBc+CeBWyI/BetlpE9D3QBwBgBnAHAGAGcAcAYAN9xr4EivSARuADgDgDMAOAOAMwA4A4Ab7jXQ/wbGcgPAGQCcAcAZAJwBwBkAnAHAGQCcAcAZAJwBwBkAnAHAGQCcAcAZAJwBwBkAnAHAGQCcAcAZAJwBwBkAnAHAGQCcAcAZANxwXw4d6YuTBG4AuPAACF//LhF9ftwAcF0CcAss63Feum0AI/iv1/noegswgj89z0P318DbH098/RvhAugewM0IJ4PItwA4A4AzADgDgHsM4Hw6dvg9FOVuvm4AOAOAMwC45QB8Dtinhbm6AeDWA3AL7MvKPN0AcM8DcAvsw5M5ugHgtgNwC8xtY35pG8AI5pQwt/RbgBHMJXFePgPA5QXgFphDxpzyN4ARjC1zPmXD/Lxci35e9bx4YZY9A7gNxlAwh/KHQCPoq/D81x2et4Q4lS68NlevIbRTeeO2Xd+GUE+jW23s/dsg0vlsJUlq6xfJZIBumI2e9QAAAABJRU5ErkJggg==";
 
@@ -76,8 +74,8 @@ const presetApps: WinApp[] = [
         Name: "Windows App",
         Icon: WINDOWS_APP_ICON,
         Source: "internal",
-        Path: UWP_LAUNCHER,
-        Args: WINDOWS_APP_AUMID,
+        Path: "explorer.exe",
+        Args: WINDOWS_APP_LAUNCH_ARG,
         Usage: 0,
     },
 ];
@@ -101,6 +99,19 @@ const stockArgs = [
 const useOriginalIfUndefinedOrNull = (test: string | undefined, original: string) => {
     return test ?? original;
 };
+
+// FreeRDP rejects a quote that is not the first character of a comma-separated
+// /app field (`cmd:"..."`), then starts the program with no arguments. Explorer
+// with no arguments opens a folder. Packaged apps need the shell:AppsFolder
+// command passed through unquoted.
+function remoteAppArgument(program: string, name: string, args: string): string {
+    const fields = [`program:${program}`, `name:${name}`];
+    const command = args.trim();
+    if (command) {
+        fields.push(`cmd:${command}`);
+    }
+    return `/app:${fields.join(",")}`;
+}
 
 /**
  * For specifying custom behavior when launching an app (e.g. novnc)
@@ -132,7 +143,7 @@ class AppManager {
     async updateAppCache(options: { forceRead?: boolean } = {}) {
         const res = await nodeFetch(`${WINBOAT_API_URL}/apps`, { headers: guestAuthHeaders() });
         const newApps = ((await res.json()) as WinApp[]).filter(
-            app => app.Name !== "Windows App" && app.Args !== WINDOWS_APP_AUMID,
+            app => app.Name !== "Windows App" && app.Args !== WINDOWS_APP_LAUNCH_ARG,
         );
         newApps.push(...presetApps, ...this.#wbConfig!.config.customApps);
 
@@ -753,7 +764,7 @@ export class Winboat {
                 this.#wbConfig?.config.multiMonitor === MultiMonitorMode.MultiMon ? "/multimon" : "",
                 `/scale-desktop:${this.#wbConfig?.config.scaleDesktop ?? 100}`,
                 `/wm-class:winboat-${cleanAppName}`,
-                `/app:program:${app.Path},name:${cleanAppName},cmd:"${app.Args}"`,
+                remoteAppArgument(app.Path, cleanAppName, app.Args),
             ]);
         }
 

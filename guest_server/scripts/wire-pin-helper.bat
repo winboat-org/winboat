@@ -24,11 +24,6 @@ if not exist "%STAGE%\PinLaunch.exe" (
   rmdir /S /Q "%STAGE%" 2>nul
   exit /b 1
 )
-"%CSC%" /nologo /target:winexe /out:"%SCRIPTS%\LaunchUwp.exe" "%SCRIPTS%\LaunchUwp.cs"
-if not exist "%SCRIPTS%\LaunchUwp.exe" (
-  rmdir /S /Q "%STAGE%" 2>nul
-  exit /b 1
-)
 
 set "DEFAULT_OK="
 set "HIVE_STUCK="
