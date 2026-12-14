@@ -115,6 +115,16 @@ function remoteAppArgument(program: string, name: string, args: string): string 
 
 const RAIL_TITLED_WINDOW = /^\s+(0x[0-9a-f]+) "([^"]*)": \("[^"]*" "([^"]*)"\)\s+(\d+)x(\d+)/i;
 const RAIL_UNTITLED_WINDOW = /^\s+(0x[0-9a-f]+) \(has no name\): \("[^"]*" "([^"]*)"\)\s+(\d+)x(\d+)/i;
+// Shell surfaces published because the RemoteApp program is explorer.exe.
+// They are not the AVD desktop, and Program Manager covers the whole screen.
+const RAIL_SHELL_TITLES = new Set([
+    "Program Manager",
+    "Windows Shell Experience Host",
+    "Windows Widgets",
+    "Rdptray",
+    "New notification",
+    "RemoteApp Marker Window",
+]);
 
 // explorer.exe RemoteApp publishes the whole shell. An AVD login then shows the
 // real desktop plus a blank frame. The blank frame covers the desktop, and the
@@ -144,6 +154,11 @@ function startWindowsAppWindowWatch(wmClass: string): () => void {
             }
             const titled = line.match(RAIL_TITLED_WINDOW);
             if (!titled || titled[3] !== wmClass || titled[2] === "") continue;
+            if (titled[2] === "Program Manager") {
+                await execFileAsync("xdotool", ["windowunmap", titled[1]]).catch(() => undefined);
+                continue;
+            }
+            if (RAIL_SHELL_TITLES.has(titled[2])) continue;
             const area = Number(titled[4]) * Number(titled[5]);
             if (area > desktopArea) {
                 desktopArea = area;
