@@ -1,79 +1,32 @@
-import { type ComposeConfig, type InstallConfiguration } from "../../types";
-import { WINBOAT_DIR, WINBOAT_GUEST_API } from "./constants";
-import YAML from "json-to-pretty-yaml";
+import { type InstallConfiguration } from "../../types";
+import { GUEST_TOKEN_PATH, NOVNC_URL, WINBOAT_API_URL, WINBOAT_DIR } from "./constants";
 import { createLogger } from "../utils/log";
+import { guestServerOemDir } from "../utils/guestServer";
 import { createNanoEvents, type Emitter } from "nanoevents";
-const fs: typeof import('fs') = require('fs');
-const { exec }: typeof import('child_process') = require('child_process');
-const path: typeof import('path') = require('path');
-const { promisify }: typeof import('util') = require('util');
-const nodeFetch: typeof import('node-fetch').default = require('node-fetch');
-const remote: typeof import('@electron/remote') = require('@electron/remote');
+import { Winboat } from "./winboat";
+import { ContainerManager } from "./containers/container";
+import { WinboatConfig } from "./config";
+import { createContainer } from "./containers/common";
 
-const execAsync = promisify(exec);
-const logger = createLogger(path.join(WINBOAT_DIR, 'install.log'));
+const fs: typeof import("fs") = require("fs");
+const path: typeof import("path") = require("path");
+const crypto: typeof import("crypto") = require("node:crypto");
+const nodeFetch: typeof import("node-fetch").default = require("node-fetch");
+const logger = createLogger(path.join(WINBOAT_DIR, "install.log"));
 
-const composeFilePath = path.join(WINBOAT_DIR, 'docker-compose.yml');
-export const DefaultCompose: ComposeConfig = {
-    "name": "winboat",
-    "volumes": {
-        "data": null
-    },
-    "services": {
-        "windows": {
-            "image": "ghcr.io/dockur/windows:4.35",
-            "container_name": "WinBoat",
-            "environment": {
-                "VERSION": "11",
-                "RAM_SIZE": "4G",
-                "CPU_CORES": "4",
-                "DISK_SIZE": "64G",
-                "USERNAME": "MyWindowsUser",
-                "PASSWORD": "MyWindowsPassword",
-                "HOME": "${HOME}",
-                "LANGUAGE": "English",
-                "HOST_PORTS": "7149",
-                "ARGUMENTS": "-cpu host,arch_capabilities=off \n-qmp tcp:0.0.0.0:7149,server,wait=off\n"
-            },
-            "cap_add": [
-                "NET_ADMIN"
-            ],
-            "privileged": true,
-            "ports": [
-                "8006:8006", // VNC Web Interface
-                "7148:7148", // Winboat Guest Server API
-                "7149:7149", // QEMU QMP Port
-                "3389:3389/tcp", // RDP
-                "3389:3389/udp" // RDP
-            ],
-            "stop_grace_period": "120s",
-            "restart": "on-failure",
-            "volumes": [
-                "data:/storage",
-                "${HOME}:/shared",
-                "/dev/bus/usb:/dev/bus/usb", // QEMU Synamic USB Passthrough
-                "./oem:/oem",
-            ],
-            "devices": [
-                "/dev/kvm",
-            ]
-        }
-    }
+export enum InstallStates {
+    IDLE = "Preparing",
+    CREATING_COMPOSE_FILE = "Creating Compose File",
+    CREATING_OEM = "Creating OEM Assets",
+    STARTING_CONTAINER = "Starting Container",
+    MONITORING_PREINSTALL = "Monitoring Preinstall",
+    INSTALLING_WINDOWS = "Installing Windows",
+    COMPLETED = "Completed",
+    INSTALL_ERROR = "Install Error",
 }
-export const InstallStates = {
-    IDLE: 'Preparing',
-    CREATING_COMPOSE_FILE: 'Creating Compose File',
-    CREATING_OEM: "Creating OEM Assets",
-    STARTING_CONTAINER: 'Starting Container',
-    MONITORING_PREINSTALL: 'Monitoring Preinstall',
-    INSTALLING_WINDOWS: 'Installing Windows',
-    COMPLETED: 'Completed',
-    INSTALL_ERROR: 'Install Error'
-} as const;
 
-export type InstallState = typeof InstallStates[keyof typeof InstallStates];
 interface InstallEvents {
-    stateChanged: (state: InstallState) => void;
+    stateChanged: (state: InstallStates) => void;
     preinstallMsg: (msg: string) => void;
     error: (error: Error) => void;
 }
@@ -81,26 +34,28 @@ interface InstallEvents {
 export class InstallManager {
     conf: InstallConfiguration;
     emitter: Emitter<InstallEvents>;
-    state: InstallState;
+    state: InstallStates;
     preinstallMsg: string;
+    container: ContainerManager;
 
     constructor(conf: InstallConfiguration) {
         this.conf = conf;
         this.state = InstallStates.IDLE;
-        this.preinstallMsg = ""
+        this.preinstallMsg = "";
         this.emitter = createNanoEvents<InstallEvents>();
+        this.container = createContainer(conf.container);
     }
 
-    changeState(newState: InstallState) {
+    changeState(newState: InstallStates) {
         this.state = newState;
-        this.emitter.emit('stateChanged', newState);
+        this.emitter.emit("stateChanged", newState);
         logger.info(`New state: "${newState}"`);
     }
 
     setPreinstallMsg(msg: string) {
         if (msg === this.preinstallMsg) return;
         this.preinstallMsg = msg;
-        this.emitter.emit('preinstallMsg', msg);
+        this.emitter.emit("preinstallMsg", msg);
         logger.info(`Preinstall: "${msg}"`);
     }
 
@@ -108,42 +63,78 @@ export class InstallManager {
         return new Promise(resolve => setTimeout(resolve, ms));
     }
 
-    createComposeFile() {
+    async createComposeFile() {
         this.changeState(InstallStates.CREATING_COMPOSE_FILE);
 
-        // Ensure the directory exists
+        // Ensure the .winboat directory exists
         if (!fs.existsSync(WINBOAT_DIR)) {
-            fs.mkdirSync(WINBOAT_DIR);
+            fs.mkdirSync(WINBOAT_DIR, { recursive: true });
             logger.info(`Created WinBoat directory: ${WINBOAT_DIR}`);
         }
 
+        // Ensure the installation directory exists
+        if (!fs.existsSync(this.conf.installFolder)) {
+            fs.mkdirSync(this.conf.installFolder, { recursive: true });
+            logger.info(`Created installation directory: ${this.conf.installFolder}`);
+        }
+
         // Configure the compose file
-        const composeContent = { ...DefaultCompose }
+        const composeContent = this.container.defaultCompose;
 
         composeContent.services.windows.environment.RAM_SIZE = `${this.conf.ramGB}G`;
-        composeContent.services.windows.environment.CPU_CORES = `${this.conf.cpuThreads}`;
+        composeContent.services.windows.environment.CPU_CORES = `${this.conf.cpuCores}`;
         composeContent.services.windows.environment.DISK_SIZE = `${this.conf.diskSpaceGB}G`;
         composeContent.services.windows.environment.VERSION = this.conf.windowsVersion;
         composeContent.services.windows.environment.LANGUAGE = this.conf.windowsLanguage;
         composeContent.services.windows.environment.USERNAME = this.conf.username;
         composeContent.services.windows.environment.PASSWORD = this.conf.password;
-        
+
+        // Boot image mapping
         if (this.conf.customIsoPath) {
             composeContent.services.windows.volumes.push(`${this.conf.customIsoPath}:/boot.iso`);
         }
-        
+
+        // Storage folder mapping
+        const storageFolderIdx = composeContent.services.windows.volumes.findIndex(vol => vol.includes("/storage"));
+
+        if (storageFolderIdx === -1) {
+            logger.warn("No /storage volume found in compose template, adding one...");
+            composeContent.services.windows.volumes.push(`${this.conf.installFolder}:/storage`);
+        } else {
+            composeContent.services.windows.volumes[storageFolderIdx] = `${this.conf.installFolder}:/storage`;
+        }
+
+        // Shared folder mapping
+        const sharedFolderIdx = composeContent.services.windows.volumes.findIndex(vol => vol.includes("/shared"));
+
+        if (!this.conf.sharedFolderPath) {
+            // Remove shared folder if not enabled
+            if (sharedFolderIdx !== -1) {
+                composeContent.services.windows.volumes.splice(sharedFolderIdx, 1);
+                logger.info("Removed shared folder as per user configuration");
+            }
+        } else {
+            // Add or update shared folder
+            const volumeStr = `${this.conf.sharedFolderPath}:/shared`;
+
+            if (sharedFolderIdx === -1) {
+                composeContent.services.windows.volumes.push(volumeStr);
+                logger.info(`Added shared folder: ${this.conf.sharedFolderPath}`);
+            } else {
+                composeContent.services.windows.volumes[sharedFolderIdx] = volumeStr;
+                logger.info(`Updated shared folder to: ${this.conf.sharedFolderPath}`);
+            }
+        }
+
         // Write the compose file
-        const composeYAML = YAML.stringify(composeContent).replaceAll("null", "");
-        fs.writeFileSync(composeFilePath, composeYAML, { encoding: 'utf8' });
-        logger.info(`Creating compose file at: ${composeFilePath}`);
-        logger.info(`Compose file content: ${JSON.stringify(composeContent, null, 2)}`);
+        this.container.writeCompose(composeContent);
     }
 
-    createOEMAssets() {
+    async createOEMAssets() {
         this.changeState(InstallStates.CREATING_OEM);
         logger.info("Creating OEM assets");
 
-        const oemPath = path.join(WINBOAT_DIR, 'oem'); // Fixed the path separator
+        const oemPath = path.join(WINBOAT_DIR, "oem");
 
         // Create OEM directory if it doesn’t exist
         if (!fs.existsSync(oemPath)) {
@@ -151,10 +142,9 @@ export class InstallManager {
             logger.info(`Created OEM directory: ${oemPath}`);
         }
 
-        // Determine the source path based on whether the app is bundled
-        const appPath = remote.app.isPackaged 
-            ? path.join(process.resourcesPath, 'guest_server') // For packaged app
-            : path.join(remote.app.getAppPath(), '..', '..', 'guest_server'); // For dev mode
+        // The OEM payload (server\, updater\, install.bat, nssm.exe, ...) is built
+        // into the guest server resource's `oem` directory.
+        const appPath = guestServerOemDir();
 
         logger.info(`Guest server source path: ${appPath}`);
 
@@ -162,26 +152,25 @@ export class InstallManager {
         if (!fs.existsSync(appPath)) {
             const error = new Error(`Guest server directory not found at: ${appPath}`);
             logger.error(error.message);
-            this.changeState(InstallStates.INSTALL_ERROR);
             throw error;
         }
 
         const copyRecursive = (src: string, dest: string) => {
             const stats = fs.statSync(src);
-            
+
             if (stats.isDirectory()) {
                 // Create directory if it doesn't exist
                 if (!fs.existsSync(dest)) {
                     fs.mkdirSync(dest, { recursive: true });
                 }
-                
+
                 // Copy all contents
                 fs.readdirSync(src).forEach(entry => {
                     const srcPath = path.join(src, entry);
                     const destPath = path.join(dest, entry);
                     copyRecursive(srcPath, destPath);
                 });
-                
+
                 logger.info(`Copied directory ${src} to ${dest}`);
             } else {
                 // Copy file
@@ -200,29 +189,28 @@ export class InstallManager {
             logger.info("OEM assets created successfully");
         } catch (error) {
             logger.error(`Failed to copy OEM assets: ${error}`);
-            this.changeState(InstallStates.INSTALL_ERROR);
+            throw error;
+        }
+
+        // Generate the guest authentication token, will be placed in OEM
+        try {
+            const token = crypto.randomUUID();
+            fs.writeFileSync(GUEST_TOKEN_PATH, token, { encoding: "utf8" });
+            fs.writeFileSync(path.join(oemPath, "guest_token"), token, { encoding: "utf8" });
+        } catch (error) {
+            logger.error(`Failed to create guest token: ${error}`);
             throw error;
         }
     }
 
     async startContainer() {
         this.changeState(InstallStates.STARTING_CONTAINER);
-        logger.info('Starting container...');
+        logger.info("Starting container...");
 
         // Start the container
-        try {
-            // execSync(`docker compose -f ${composeFilePath} up -d`, { stdio: 'inherit' });
-            const { stdout, stderr } = await execAsync(`docker compose -f ${composeFilePath} up -d`);
-            if (stderr) {
-                logger.error(stderr);
-            }
-        } catch (e) {
-            this.changeState(InstallStates.INSTALL_ERROR);
-            logger.error('Failed to start container.');
-            logger.error(e);
-            throw e;
-        }
-        logger.info('Container started successfully.');
+        await this.container.compose("up");
+
+        logger.info("Container started successfully.");
     }
 
     async monitorContainerPreinstall() {
@@ -230,31 +218,35 @@ export class InstallManager {
         await this.sleep(3000);
 
         this.changeState(InstallStates.MONITORING_PREINSTALL);
-        logger.info('Starting preinstall monitoring...');
+        logger.info("Starting preinstall monitoring...");
 
+        const re = new RegExp(/>([^<]+)</);
         while (true) {
             try {
-                const response = await nodeFetch('http://127.0.0.1:8006/msg.html');
+                const response = await nodeFetch(`${NOVNC_URL}/msg.html`, {
+                    signal: AbortSignal.timeout(500),
+                });
+
                 if (response.status === 404) {
-                    logger.info('Received 404, preinstall completed');
+                    logger.info("Received 404, preinstall completed");
                     return; // Exit the method when we get 404
                 }
+
                 const message = await response.text();
-                const re = />([^<]+)</;
-                const messageFormatted = message.match(re)?.[1] || message;
+                const messageFormatted = re.exec(message)?.[1] || message;
                 this.setPreinstallMsg(messageFormatted);
             } catch (error) {
-                if (error instanceof Error && error.message.includes('404')) {
-                    logger.info('Received 404, preinstall completed');
+                if (error instanceof Error && error.message.includes("404")) {
+                    logger.info("Received 404, preinstall completed");
                     return; // Exit the method when fetch throws 404
                 }
+
                 logger.error(`Error monitoring container: ${error}`);
-                this.changeState(InstallStates.INSTALL_ERROR);
                 throw error;
             }
 
             // Wait 500ms before next check
-            await new Promise(resolve => setTimeout(resolve, 500));
+            await this.sleep(500);
         }
     }
 
@@ -265,50 +257,137 @@ export class InstallManager {
         let attempts = 0;
 
         while (true) {
+            const start = performance.now();
+
             try {
-                const res = await nodeFetch(`${WINBOAT_GUEST_API}/health`);
+                const res = await nodeFetch(`${WINBOAT_API_URL}/health`, { signal: AbortSignal.timeout(5000) });
+
                 if (res.status === 200) {
                     logger.info("WinBoat Guest Server is up and healthy!");
                     this.changeState(InstallStates.COMPLETED);
+
+                    const compose = Winboat.readCompose(this.container.composeFilePath);
+                    const filteredVolumes = compose.services.windows.volumes.filter(
+                        volume => !volume.endsWith("/boot.iso"),
+                    );
+
+                    if (compose.services.windows.volumes.length !== filteredVolumes.length) {
+                        compose.services.windows.volumes = filteredVolumes;
+                        this.container.writeCompose(compose);
+                    }
+
                     return;
                 }
-                // Log every 60 seconds (every 12th attempt with 5-second intervals)
-                if (attempts % 12 === 0) {
-                    logger.info(`API not ready yet (status: ${res.status}), still waiting after ${attempts * 5 / 60} minutes...`);
-                }
+
+                logger.log(`API request status: ${res.status}`);
             } catch (error) {
-                // Log every 60 seconds for errors too
-                if (attempts % 12 === 0) {
-                    logger.info(`API not responding yet, still waiting after ${attempts * 5 / 60} minutes...`);
+                // We can ignore the AbortError resulting from the timeout
+                if (!(error instanceof nodeFetch.AbortError)) {
+                    logger.error(error);
                 }
             }
 
-            attempts++;
-            await this.sleep(5000); // Wait 5 seconds between tries
+            if (++attempts % 12 === 0) {
+                logger.info(`API not responding yet, still waiting after ${(attempts * 5) / 60} minutes...`);
+            }
+
+            await this.sleep(5000 - (performance.now() - start));
         }
     }
 
-
     async install() {
-        logger.info('Starting installation...');
-        this.createComposeFile();
-        this.createOEMAssets();
-        await this.startContainer();
-        await this.monitorContainerPreinstall();
-        await this.monitorAPIHealth();
+        logger.info("Starting installation...");
+
+        try {
+            await this.createComposeFile();
+            await this.createOEMAssets();
+            await this.startContainer();
+            await this.monitorContainerPreinstall();
+            await this.monitorAPIHealth();
+        } catch (e) {
+            this.changeState(InstallStates.INSTALL_ERROR);
+            logger.error("Errors encountered, could not complete the installation steps.");
+            logger.error(e);
+            return;
+        }
         this.changeState(InstallStates.COMPLETED);
-        logger.info('Installation completed successfully.');
+
+        logger.info("Installation completed successfully.");
     }
 }
 
-export async function isInstalled() {
-    // Check if a docker container named WinBoat exists
+/**
+ * Finds the host storage folder configured in the compose file (i.e. the folder
+ * mapped to `/storage`, which holds the Windows disk image(s)).
+ * @returns `null` if the compose file couldn't be read, no `/storage` volume was
+ * found, or the volume points to a legacy Docker named volume rather than a host path.
+ */
+function findStorageFolderPath(containerRuntime: ContainerManager): string | null {
+    if (!fs.existsSync(containerRuntime.composeFilePath)) return null;
+
     try {
-        const { stdout: res } = await execAsync('docker ps -a --filter "name=WinBoat" --format "{{.Names}}"');
-        return res.includes('WinBoat');
-    } catch(e) {
-        logger.error("Failed to get WinBoat status, is Docker installed?");
+        const compose = Winboat.readCompose(containerRuntime.composeFilePath);
+        const storage = compose.services.windows.volumes.find(vol => vol.includes("/storage"));
+        const storageFolder = storage?.split(":").at(0) ?? null;
+
+        // Legacy Docker named volume (e.g. "data:/storage") isn't a host path we can inspect directly
+        if (!storageFolder || !path.isAbsolute(storageFolder)) return null;
+
+        return storageFolder;
+    } catch (e) {
+        logger.error("Failed to read compose file while looking for the storage folder");
+        logger.error(e);
+        return null;
+    }
+}
+
+/**
+ * Checks whether a Windows disk image (e.g. `data.img`, `data2.img`, `data.qcow2`)
+ * exists inside the given storage folder.
+ */
+function hasWindowsDiskImage(storageFolder: string): boolean {
+    if (!fs.existsSync(storageFolder)) return false;
+
+    try {
+        return fs.readdirSync(storageFolder).some(entry => /^data\d*\.(img|qcow2)$/i.test(entry));
+    } catch (e) {
+        logger.error(`Failed to read storage folder at '${storageFolder}'`);
         logger.error(e);
         return false;
     }
+}
+
+export async function isInstalled(): Promise<boolean> {
+    // Check if a winboat container exists
+    const config = WinboatConfig.readConfigObject(false);
+
+    if (!config) return false;
+
+    const containerRuntime = createContainer(config.containerRuntime);
+
+    if (await containerRuntime.exists()) {
+        return true;
+    }
+
+    // The container might be missing even though WinBoat was previously installed
+    // e.g. the user might have manually removed the container
+    // If the compose file still exists we can probably recreate it
+    if (!fs.existsSync(containerRuntime.composeFilePath)) {
+        return false;
+    }
+
+    // Check the installation for existing files
+    const storageFolder = findStorageFolderPath(containerRuntime);
+    if (storageFolder && !hasWindowsDiskImage(storageFolder)) {
+        logger.warn(
+            `Found a WinBoat compose file, but no Windows disk image was found in the storage folder at '${storageFolder}'. Not attempting to recreate the container.`,
+        );
+        return false;
+    }
+
+    logger.info(
+        "WinBoat container is missing but installation artifacts (compose file and disk image) were found on disk, attempting to recreate the container...",
+    );
+
+    return true;
 }
