@@ -723,7 +723,7 @@ export class Winboat {
 
         if (app.Path == InternalApps.WINDOWS_DESKTOP) {
             args = args.concat([
-                "+f",
+                this.#wbConfig?.config.desktopFullscreen !== false ? "+f" : "+dynamic-resolution",
                 this.#wbConfig?.config.smartcardEnabled ? "/smartcard" : "",
                 `/scale:${this.#wbConfig?.config.scale ?? 100}`,
             ]);

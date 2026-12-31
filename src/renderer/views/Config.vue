@@ -314,6 +314,14 @@
         <div>
             <x-label class="mb-4 text-neutral-300">General</x-label>
             <div class="flex flex-col gap-4">
+                <ConfigCard
+                    icon="uil:expand-arrows-alt"
+                    title="Start Desktop in Fullscreen"
+                    desc="Turn off to open Windows Desktop in a resizable window."
+                    type="switch"
+                    v-model:value="wbConfig.config.desktopFullscreen"
+                />
+
                 <!-- Display Scaling -->
                 <ConfigCard
                     class="relative z-10"
