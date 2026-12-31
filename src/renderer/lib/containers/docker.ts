@@ -11,7 +11,7 @@ import {
     ContainerStatus,
 } from "./container";
 import YAML from "yaml";
-import { execFileAsync, stringifyExecFile } from "../exec-helper";
+import { execFileAsync, stringifyExecFile, type ExecFileAsyncError } from "../exec-helper";
 
 const path: typeof import("node:path") = require("node:path");
 const fs: typeof import("node:fs") = require("node:fs");
@@ -170,7 +170,14 @@ export class DockerContainer extends ContainerManager {
             const { stdout: userGroups } = await execFileAsync("id", ["-Gn"]);
             specs.dockerIsInUserGroups = userGroups.split(/\s+/).includes("docker");
         } catch (e) {
-            console.error("Error checking user groups for docker:", e);
+            // id can list known groups before failing to resolve a different group.
+            const error = e as Partial<ExecFileAsyncError> | null;
+            if (error?.code === 1 && typeof error.stdout === "string") {
+                specs.dockerIsInUserGroups = error.stdout.split(/\s+/).includes("docker");
+            }
+            if (!specs.dockerIsInUserGroups) {
+                console.error("Error checking user groups for docker:", e);
+            }
         }
 
         return specs;
